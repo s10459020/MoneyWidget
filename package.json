@@ -1,0 +1,15 @@
+{
+  "name": "moneywidget",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Scriptable-based MoneyWidget launcher and release infrastructure",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:check": "node scripts/build.mjs --check",
+    "test": "node --test",
+    "check": "node scripts/build.mjs --check && node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

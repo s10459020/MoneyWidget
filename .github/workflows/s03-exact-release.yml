@@ -1,15 +1,12 @@
-name: S03 authorized exact test release (one-shot)
+name: S03 published asset read-only audit
 on:
   push:
     branches: [develop]
     paths: ['.github/workflows/s03-exact-release.yml']
 permissions:
-  contents: write
-concurrency:
-  group: s03-exact-moneywidget-v010
-  cancel-in-progress: false
+  contents: read
 jobs:
-  release:
+  audit:
     if: github.repository_id == '1481589629' && github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
     steps:
@@ -20,87 +17,45 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Exact build, draft verification, controlled public pre-release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          repo=s10459020/MoneyWidget
-          commit=76ce99617804e438091dba14c0e1ed8b27cd6b18
-          tag=sam-app-moneywidget-test-v0.1.0
-          api="repos/$repo"
-          test "$(git rev-parse HEAD)" = "$commit"
-          test "$(gh api "$api" --jq '.id')" = 1481589629
-          test "$(gh api "$api" --jq '.private')" = false
-          test "$(gh api "$api/git/ref/heads/main" --jq '.object.sha')" = 087c4a99bdee139c40ba4a13e4b6a6b1cd93deb0
-          test "$(gh api "$api/git/matching-refs/tags/$tag" --jq 'length')" = 0
-          test "$(gh api --paginate "$api/releases?per_page=100" --jq '.[] | select(.tag_name=="sam-app-moneywidget-test-v0.1.0") | .id')" = ""
-          python scripts/s03/package.py mw --repo . --commit "$commit" --source src/r2/moneywidget.template.js --schema-json src/r2/data-schema.json --channel test --version 0.1.0 --out exact
-          cd exact
-          printf '%s\n' '454ca160dfff33ee76a717f31857806d9194bb23d66931c6be3c551a87028cab  sam-app-moneywidget-test.js' '2a4fdeb1a1f77e800726d9ffccd19f42c2190314f3d02fba301484e39edc9912  sam-app-moneywidget-test.manifest.json' | sha256sum -c -
-          test "$(wc -c < sam-app-moneywidget-test.js)" = 37814
-          test "$(wc -c < sam-app-moneywidget-test.manifest.json)" = 566
-          echo PREFLIGHT_PASS
-          gh api --method POST "$api/git/refs" -f ref="refs/tags/$tag" -f sha="$commit" >/dev/null
-          test "$(gh api "$api/git/ref/tags/$tag" --jq '.object.type+":"+ .object.sha')" = "commit:$commit"
-          rid=$(gh api --method POST "$api/releases" -f tag_name="$tag" -f target_commitish="$commit" -f name="MoneyWidget R2 0.1.0 Test" -f body="Initial R2 test candidate. Desktop verified; iPhone validation pending. Not an official release." -F draft=true -F prerelease=true -f make_latest=false --jq .id)
-          echo "DRAFT_RELEASE_ID=$rid"
-          gh release upload "$tag" sam-app-moneywidget-test.js sam-app-moneywidget-test.manifest.json --repo "$repo"
-          gh api "$api/releases/$rid" > draft.json
-          python - <<'PY'
-          import json, hashlib, pathlib
-          r=json.load(open('draft.json'))
-          assert r['draft'] and r['prerelease'] and r['tag_name']=='sam-app-moneywidget-test-v0.1.0' and r['target_commitish']=='76ce99617804e438091dba14c0e1ed8b27cd6b18'
-          assert sorted(a['name'] for a in r['assets'])==['sam-app-moneywidget-test.js','sam-app-moneywidget-test.manifest.json']
-          for a in r['assets']:
-              b=pathlib.Path(a['name']).read_bytes()
-              assert a['state']=='uploaded' and a['size']==len(b) and a['digest']=='sha256:'+hashlib.sha256(b).hexdigest()
-              print('DRAFT_ASSET',a['id'],a['name'],a['size'],a['digest'])
-          PY
-          mkdir draft-readback
-          for name in sam-app-moneywidget-test.js sam-app-moneywidget-test.manifest.json; do
-            id=$(jq -r --arg n "$name" '.assets[] | select(.name==$n) | .id' draft.json)
-            gh api -H 'Accept: application/octet-stream' "$api/releases/assets/$id" > "draft-readback/$name"
-            cmp "$name" "draft-readback/$name"
-          done
-          echo DRAFT_READBACK_PASS
-          gh api --method PATCH "$api/releases/$rid" -F draft=false -F prerelease=true -f make_latest=false > published.json
-          jq -e '.draft==false and .prerelease==true and .published_at!=null' published.json >/dev/null
-          echo "PUBLIC_RELEASE_ID=$rid"
-          jq -r '.assets[] | "PUBLIC_ASSET \(.id) \(.name) \(.size) \(.digest)"' published.json
-          test "$(gh api "$api/git/ref/heads/main" --jq '.object.sha')" = 087c4a99bdee139c40ba4a13e4b6a6b1cd93deb0
-      - name: Anonymous independent dual readback
+      - name: Fixed release and real anonymous SAM discovery
         shell: bash
         run: |
           set -euo pipefail
           unset GH_TOKEN GITHUB_TOKEN
-          cd exact
+          python scripts/s03/package.py mw --repo . --commit 76ce99617804e438091dba14c0e1ed8b27cd6b18 --source src/r2/moneywidget.template.js --schema-json src/r2/data-schema.json --channel test --version 0.1.0 --out exact
           python - <<'PY'
           import json
-          t=json.load(open('candidate.json'));r=json.load(open('published.json'))
-          t['releaseId']=r['id']
-          for a in r['assets']:
-              t['manifestAssetId' if a['name'].endswith('.json') else 'assetId']=a['id']
-          json.dump(t,open('target.json','w'),indent=2)
+          p='exact/candidate.json'; t=json.load(open(p))
+          t.update(releaseId=470577590,assetId=837840901,manifestAssetId=837840902)
+          json.dump(t,open('exact/target.json','w'),indent=2)
           PY
-          python ../scripts/s03/verify.py target.json | tee verified.json
-          mkdir api-readback browser-readback
-          for name in sam-app-moneywidget-test.js sam-app-moneywidget-test.manifest.json; do
-            id=$(jq -r --arg n "$name" '.assets[] | select(.name==$n) | .id' published.json)
-            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' -H 'Accept: application/octet-stream' "https://api.github.com/repos/s10459020/MoneyWidget/releases/assets/$id" -o "api-readback/$name"
-            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "https://github.com/s10459020/MoneyWidget/releases/download/sam-app-moneywidget-test-v0.1.0/$name" -o "browser-readback/$name"
-            cmp "$name" "api-readback/$name"
-            cmp "$name" "browser-readback/$name"
-          done
-          echo ANONYMOUS_DUAL_READBACK_PASS
-      - uses: actions/upload-artifact@v4
-        with:
-          name: s03-exact-public-readback
-          path: |
-            exact/target.json
-            exact/verified.json
-            exact/published.json
-            exact/api-readback/
-            exact/browser-readback/
-          if-no-files-found: error
+          python scripts/s03/verify.py exact/target.json
+          node <<'JS'
+          const fs=require('node:fs'), crypto=require('node:crypto'), assert=require('node:assert/strict');
+          const {engine,sha256Hex}=require('./test-support/s03-fixed.js');
+          const sam=fs.readFileSync('./test-support/s03-fixed.js');
+          assert.equal(crypto.createHash('sha256').update(sam).digest('hex'),'e661894c0fad3ebb14f7332f1a3c505b3320736569446fac5884c325bd359ed9');
+          const hosts=new Set(['api.github.com','github.com','objects.githubusercontent.com','release-assets.githubusercontent.com']);
+          const requests=[];
+          async function request(url,accept){
+            let u=url;
+            for(let i=0;i<8;i++){
+              const p=new URL(u);assert(p.protocol==='https:'&&hosts.has(p.hostname)&&!p.username&&!p.password&&!p.port);
+              const r=await fetch(u,{redirect:'manual',headers:{Accept:accept,'User-Agent':'SAM-S03-live-anonymous'}});
+              if([301,302,303,307,308].includes(r.status)){u=new URL(r.headers.get('location'),u).href;continue}
+              const b=Array.from(new Uint8Array(await r.arrayBuffer()));requests.push({url,status:r.status,bytes:b.length});return {status:r.status,url:u,bytes:b};
+            }
+            throw Error('redirect limit');
+          }
+          const p={request,decode:b=>Buffer.from(b).toString('utf8'),encode:s=>Array.from(Buffer.from(s))};
+          const e=engine(p);
+          (async()=>{
+            const t=await e.discover('moneywidget','test');
+            console.log('REAL_DISCOVERY',JSON.stringify(t));
+            assert.equal(t.version,'0.1.0');assert.equal(t.buildCommit,'76ce99617804e438091dba14c0e1ed8b27cd6b18');assert.equal(t.releaseId,470577590);assert.equal(t.asset.id,837840901);assert.equal(t.manifest.id,837840902);
+            assert.equal(t.asset.sha256,'454ca160dfff33ee76a717f31857806d9194bb23d66931c6be3c551a87028cab');
+            assert.equal(t.manifest.sha256,'2a4fdeb1a1f77e800726d9ffccd19f42c2190314f3d02fba301484e39edc9912');
+            assert.equal(await e.discover('moneywidget','official'),null);
+            console.log('REAL_ANONYMOUS_DISCOVERY_PASS',JSON.stringify(requests));
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS

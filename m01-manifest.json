@@ -1,0 +1,49 @@
+{
+  "task": "M01",
+  "version": "1.0.0",
+  "runtime": "Node.js v22.16.0",
+  "status": "DESKTOP_VERIFIED_LOCAL_HANDOFF",
+  "unique_cases": 26,
+  "passed": 26,
+  "repeat_timezone": "America/Los_Angeles",
+  "files": {
+    "src/engine.js": {
+      "bytes": 9069,
+      "sha256": "1b7459715549178ed00c21d8907c63a8b05f423cd6f067bc936e972a9f410777"
+    },
+    "tests/engine.test.cjs": {
+      "bytes": 9058,
+      "sha256": "b49c30267ec8a1f230e159bc1deb1e76b35fb9dee59b635af40802c6b8ab5a99"
+    },
+    "README.md": {
+      "bytes": 6656,
+      "sha256": "f129087daacad989e10239c62fbd6e5ffc8bc618f0340d5c31a2cb540169dfed"
+    },
+    "test.log": {
+      "bytes": 1029,
+      "sha256": "78f9ff0b34b0c46e1592447ba55fe4434616dca5c30ebee3d1e961721f3adc6e"
+    },
+    "test-travel-zone.log": {
+      "bytes": 1029,
+      "sha256": "78f9ff0b34b0c46e1592447ba55fe4434616dca5c30ebee3d1e961721f3adc6e"
+    }
+  },
+  "source_snapshots": {
+    "record.md": {
+      "file_id": "file_000000003d24820682b3e5db2ac3c922",
+      "version": 17
+    },
+    "tasks.md": {
+      "file_id": "file_000000009f0c8206b30f8e99c305a539",
+      "version": 11
+    },
+    "research.md": {
+      "file_id": "file_00000000bee48206b0ce9c0285305b4f",
+      "version": 8
+    },
+    "requirements.md": {
+      "file_id": "file_000000007a108206a2bdcd5b912f5bdb",
+      "version": 7
+    }
+  }
+}

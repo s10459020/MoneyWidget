@@ -1,0 +1,46 @@
+name: MoneyWidget candidate (no publish)
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact numeric candidate version (not publication approval)
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  candidate:
+    if: github.repository_id == '1481589629' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Verify bundled source reproducibility
+        run: python scripts/build_template.py --check
+      - name: Execute actual M01-M03 regression and S03 recovery integration
+        run: node --test tests/*.test.cjs
+      - name: Build twice from the exact commit and compare
+        env:
+          CANDIDATE_VERSION: ${{ inputs.version || '0.1.0' }}
+        run: |
+          set -euo pipefail
+          for dir in candidate-a candidate-b; do
+            python scripts/s03/package.py mw --repo . --commit "$GITHUB_SHA" --source src/r2/moneywidget.template.js --schema-json src/r2/data-schema.json --channel test --version "$CANDIDATE_VERSION" --out "$dir"
+          done
+          diff -r candidate-a candidate-b
+          MW_CANDIDATE="$PWD/candidate-a" node tests/s03-recovery-integration.test.cjs
+          sha256sum candidate-a/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: moneywidget-test-candidate
+          path: candidate-a/
+          if-no-files-found: error

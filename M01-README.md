@@ -1,0 +1,33 @@
+# MoneyWidget R2 — M01 fixed calculation engine 1.0.0
+
+Status: desktop-verified source handoff; not a release or complete App. Node v22.16.0. No dependencies, network, file IO, UI or Scriptable-specific runtime operations in engine.js. CommonJS exports can be bundled into the M03 payload. No SAM dependency. Money values are signed safe integer cents (TWD); parseMoney takes decimal strings (max two fraction digits, no rounding). State is JSON-compatible. Inputs are validated and never mutated; results are detached transaction candidates, not persisted commits. M02 owns validation at storage ingress, commit atomicity, backup, migrations, operation idempotency, and S01 environment/appId boundary. Do not treat a repeated manual invocation as a unique event; M02 must deduplicate accepted action operations across retries before committing. M01 only deduplicates scheduled credits by rule revision and occurrence cursor.
+
+## API
+- `create({timeZone,now})`: initializes empty state; default timezone from device Intl at creation, now is explicit epoch milliseconds. Persist timezone and state unchanged across travel.
+- `parseMoney(text)`: exact cents from decimal string; reject invalid precision/overflow. `view(state)` provides items and total `{R,B,ratio,fill}`; ratio null at zero denominator; fill [0,1]; actual amounts unchanged. Rendering percentage text is not required or implemented.
+- `apply(state, now, op)` returns `{state,events,resultId}`. Every accepted operation first settles all due old rules as of now; failure throws and leaves input unchanged. `resultId` for addItem/addRule; otherwise null. Rule/edit fields follow below. `settle(state,now)` returns `{state,events}`; normal render calls settle, never adjust. M02 must commit state/cursors together and report success only after durable readback. If clock goes backward, settle returns unchanged/no events; apply rejects `CLOCK_ROLLBACK` until wall time catches up (engineering safety choice).
+- `validate(state)` checks domain shape, stable-ID uniqueness, integer totals, current cursor consistency and constraints. Not a security boundary or complete persistent schema validator. `localDate(ms,timeZone)` maps an instant to fixed budget date; `occurrence(rule,k)` returns nominal YYYY-MM-DD or null beyond supported year range; for debugging/testing, not UI. `VERSION`, `MAX_EVENTS` exported.
+
+### Operations
+All have `type`; item-specific require `itemId`, except addItem/reorder.
+| type | additional fields |
+|---|---|
+| addItem | name, optional initial cents (0), optional shortcuts array of cents (default -10000,+10000), optional rules array |
+| editItem | name and/or shortcuts; existing R/B unchanged; replacing shortcuts retires prior action IDs and increments item revision |
+| reorder | ids: exact permutation |
+| deleteItem | confirmed:true |
+| adjust | amount: signed nonzero cents; intended for controlled manual adjustments |
+| action | actionId and revision; resolves amount from authoritative item shortcuts, rejects obsolete ID/revision |
+| addRule | rule |
+| editRule | ruleId, rule (full new rule, retains ID, increments revision) |
+| deleteRule | ruleId |
+
+Rule fields: `unit` day/week/month/year, `every` positive safe integer, `anchor` YYYY-MM-DD, `amount` positive cents, `resetBeforeCredit` boolean. Month/year day limited to 1–28. Rule identity, revision, effectiveAt, nextOccurrence assigned by engine. Rules added/edited after settling old rules start strictly after the effective local date (00:00 engineering default); no retroactive correction. Days/weeks use Gregorian calendar dates; monthly/yearly use original anchor. Fixed budget timezone maps now to local date; missed nominal dates become due by next observed date. No custom hours/minutes or special DST UI; nominal dates kept separate if a civil date is skipped. Desktop Intl timezone coverage is not evidence of Scriptable Intl support; check I01. Supported calendar years 1–9999; current use is contemporary dates.
+
+Stable monotonic internal IDs i/r/a from shared nextId, never reuse deleted IDs in an unbroken authoritative state lineage. State fields schemaVersion, timeZone, nextId, lastTime, items; each item id,name,R,B,revision,shortcuts,rules. M02 must preserve these fields across commits and not reset ID counter on reinstallation with retained data. Backup restoration and migration must protect against reintroducing retired IDs or stale operation tokens. No user-visible transaction history: `events` is the current due batch for downstream audit/commit only; stable event ID itemId/ruleId/revision/occurrence and cursor stored within state. No automatic background scheduling. In a same-item/date group, reset once if any rule requests it, then sum every credit; B=max(0,R). Totals use exact safe integer sums; reject arithmetic overflow (including intermediate). All invalid operations discard cloned state. Long catch-up >10000 events throws CATCHUP_LIMIT without changing input; M02 can resume via smaller chronological cutoffs (never skip a date/group); if a single date exceeds the limit, stop and resolve capacity safely. Shortcuts require positive and negative values; UI max/spacing deferred to M03, no silent hide. No cross-program concurrency guarantee in M01.
+
+## Verification
+`node --check src/engine.js`; `node tests/engine.test.cjs`; `TZ=America/Los_Angeles node tests/engine.test.cjs`. 17 corrected MW-01 S01–S17 cases + 9 boundary groups, 26/26 each in Node; logs identical. Test IDs S01–S17 here are historical case identifiers, not SAM R2 tasks. B01–B09 cover IDs/order/cancel, stale shortcut, N periods and natural leap day, new/deleted rule, invalid transaction, integer precision/zone, bounded catch-up continuation, corrupt cursor, independent items. No iPhone, actual persisted storage, Widget or release test. The fixed engine is sufficient for R2-D04 pure business interface; M02 must integrate S01 contract and this version.
+
+## Source and repository boundary
+Basis: MoneyWidget RECORD v17 (MW-01 formal closure, corrected S01–S17, MW-02 shortcut defaults), TASKS v11, RESEARCH v8, REQUIREMENTS v7. GitHub main inspected at 087c4a99bdee139c40ba4a13e4b6a6b1cd93deb0. develop read failed HTTP 422 no commit; creation rejected HTTP 403 Resource not accessible by integration. No remote write was completed; no bypass, release, or main change. Local source and test bundle is the fixed M01 handoff in Library. S03 will need repository write/publication authority for real MW asset. M02 can use the fixed local bytes without waiting. No extra task or checkpoint changes. Actual working time unknown; self-tested, not independent review.

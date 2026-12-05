@@ -1,0 +1,73 @@
+{
+  "task": "M02",
+  "version": "1.0.0",
+  "status": "DESKTOP_VERIFIED_LOCAL_HANDOFF",
+  "node": "v22.16.0",
+  "m01_pass": 26,
+  "m02_pass": 36,
+  "m02_cases_repeat_alternate_tz": 36,
+  "source_m01_sha256": "1b7459715549178ed00c21d8907c63a8b05f423cd6f067bc936e972a9f410777",
+  "s02_commit": "6b073466ecd715fcf8793f3ae91bfdc5ba4a6913",
+  "files": {
+    "src/engine.js": {
+      "bytes": 9069,
+      "sha256": "1b7459715549178ed00c21d8907c63a8b05f423cd6f067bc936e972a9f410777"
+    },
+    "src/hash.js": {
+      "bytes": 3318,
+      "sha256": "ab252d9caf80eb8a1c20633c269fbd8ee09e7e06e3475f54d6471f9c4d4b516c"
+    },
+    "src/storage.js": {
+      "bytes": 10876,
+      "sha256": "a96227e23500628767691742cd7aa668aa2e5fed84f18b3ea9da6f4c2223f683"
+    },
+    "tests/engine.test.cjs": {
+      "bytes": 9058,
+      "sha256": "b49c30267ec8a1f230e159bc1deb1e76b35fb9dee59b635af40802c6b8ab5a99"
+    },
+    "tests/storage.test.cjs": {
+      "bytes": 12190,
+      "sha256": "22af60281b723cd517ebbfb5e6b9abcb0859b447d02148e3f3f3b7e70cd2f352"
+    },
+    "README.md": {
+      "bytes": 8111,
+      "sha256": "80db14cc614584bca94d7caa9c00a981f29e075539c9cb409b05cca385a60de3"
+    },
+    "M01-README.md": {
+      "bytes": 6656,
+      "sha256": "f129087daacad989e10239c62fbd6e5ffc8bc618f0340d5c31a2cb540169dfed"
+    },
+    "m01-manifest.json": {
+      "bytes": 1345,
+      "sha256": "b13c67dc47447326e23f9491274c95f34d95ed4f2cbd49869310cab34bf9b78d"
+    },
+    "m01-original-test.log": {
+      "bytes": 1029,
+      "sha256": "78f9ff0b34b0c46e1592447ba55fe4434616dca5c30ebee3d1e961721f3adc6e"
+    },
+    "m01-original-travel-zone.log": {
+      "bytes": 1029,
+      "sha256": "78f9ff0b34b0c46e1592447ba55fe4434616dca5c30ebee3d1e961721f3adc6e"
+    },
+    "m01-retest.log": {
+      "bytes": 1029,
+      "sha256": "78f9ff0b34b0c46e1592447ba55fe4434616dca5c30ebee3d1e961721f3adc6e"
+    },
+    "m02-test.log": {
+      "bytes": 1942,
+      "sha256": "497696016ea63c52c2f6657bac563073d4ac4396a026f9aa6787605721a16789"
+    },
+    "m02-travel-zone.log": {
+      "bytes": 1942,
+      "sha256": "497696016ea63c52c2f6657bac563073d4ac4396a026f9aa6787605721a16789"
+    },
+    "fixtures/state.json": {
+      "bytes": 831,
+      "sha256": "17113af0c4e4b9d004016f85b3fa04793dc0c9c543c6cc302383cc3b26512c3e"
+    },
+    "fixtures/backup.json": {
+      "bytes": 321,
+      "sha256": "5d4e0ee61b7e2e556e7bb0c36a3f68be396cb00e4f47c513b7f836fd72178528"
+    }
+  }
+}

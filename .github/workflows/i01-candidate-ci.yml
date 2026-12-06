@@ -1,0 +1,73 @@
+name: I01 isolated reproducible candidate
+on:
+  push:
+    branches: [i01/b6b03c8]
+    paths: ['.github/workflows/i01-candidate-ci.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    if: github.repository == 's10459020/MoneyWidget' && github.ref == 'refs/heads/i01/b6b03c8'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fd1383a112181327aa23fe0647a8be2eb5b606d6
+          path: mw-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: s10459020/SAM
+          ref: cf794aab1c91e91c2ed90269113bcc8b364086ab
+          path: sam-source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify fixed source and test integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C mw-source rev-parse HEAD)" = fd1383a112181327aa23fe0647a8be2eb5b606d6
+          test "$(git -C sam-source rev-parse HEAD)" = cf794aab1c91e91c2ed90269113bcc8b364086ab
+          cmp mw-source/i01/sam/sam.js sam-source/i01/sam/sam.js
+          cmp mw-source/i01/moneywidget/scripts/s03/package.py sam-source/i01/moneywidget/scripts/s03/package.py
+          cmp mw-source/i01/moneywidget/tests/lock-safety.test.cjs sam-source/i01/moneywidget/tests/lock-safety.test.cjs
+          mkdir -p evidence
+          node --version | tee evidence/node-version.txt
+          python3 --version | tee evidence/python-version.txt
+          cd mw-source/i01/moneywidget
+          python3 scripts/build_template.py --check
+          node --test tests/*.test.cjs | tee ../../../evidence/regression.log
+          grep -Eq '^# tests 31$' ../../../evidence/regression.log
+          grep -Eq '^# pass 31$' ../../../evidence/regression.log
+          grep -Eq '^# fail 0$' ../../../evidence/regression.log
+          grep -Eq '^# skipped 0$' ../../../evidence/regression.log
+          grep -Eq '^# cancelled 0$' ../../../evidence/regression.log
+      - name: Build twice from immutable Git objects
+        shell: bash
+        run: |
+          set -euo pipefail
+          for round in a b; do
+            python3 sam-source/i01/moneywidget/scripts/s03/package.py sam --repo sam-source --commit cf794aab1c91e91c2ed90269113bcc8b364086ab --source i01/sam/sam.js --out "build-$round/sam"
+            python3 mw-source/i01/moneywidget/scripts/s03/package.py mw --repo mw-source --commit fd1383a112181327aa23fe0647a8be2eb5b606d6 --source i01/moneywidget/src/r2/moneywidget.template.js --schema-json i01/moneywidget/src/r2/data-schema.json --version 0.1.1 --channel test --out "build-$round/mw"
+          done
+          diff -r build-a build-b
+          mkdir -p candidate
+          cp -r build-a/sam build-a/mw candidate/
+          cp -r evidence candidate/
+          (cd build-a && find sam mw -type f -print0 | sort -z | xargs -0 sha256sum) > candidate/build-a.sha256
+          (cd build-b && find sam mw -type f -print0 | sort -z | xargs -0 sha256sum) > candidate/build-b.sha256
+          cmp candidate/build-a.sha256 candidate/build-b.sha256
+          (cd candidate && sha256sum -c build-a.sha256)
+          cat candidate/build-a.sha256
+          git -C mw-source diff --exit-code
+          git -C sam-source diff --exit-code
+      - uses: actions/upload-artifact@v4
+        with:
+          name: i01-fixed-candidate-not-release
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 14

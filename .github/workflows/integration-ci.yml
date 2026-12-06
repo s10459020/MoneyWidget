@@ -1,0 +1,85 @@
+name: I01 canonical integration (no publish)
+on:
+  push:
+    branches: [feature/i01-integration]
+    paths: ['.github/workflows/integration-ci.yml']
+permissions:
+  contents: read
+jobs:
+  integration:
+    if: github.repository == 's10459020/MoneyWidget' && github.ref == 'refs/heads/feature/i01-integration'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f993ddfa23c566ad0dc22670381ec9c1fc1678e6
+          path: mw
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: s10459020/SAM
+          ref: 2645132f3f75ef2aaa25621d9b259d9404a6afa7
+          path: sam
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 74d10c10e684d060eb87b32c3ea2181597737ab9
+          path: mw-historical
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: s10459020/SAM
+          ref: c0120fc16b45dd31a18a46789e8c334e4eea5d54
+          path: sam-historical
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Historical regression on unchanged fixed sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          test "$(git -C mw-historical rev-parse HEAD)" = 74d10c10e684d060eb87b32c3ea2181597737ab9
+          test "$(git -C sam-historical rev-parse HEAD)" = c0120fc16b45dd31a18a46789e8c334e4eea5d54
+          (cd mw-historical && npm run check) | tee evidence/mw-historical.log
+          (cd sam-historical && node tests/s02.test.cjs) | tee evidence/sam-historical.log
+      - name: Canonical source and current regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C mw rev-parse HEAD)" = f993ddfa23c566ad0dc22670381ec9c1fc1678e6
+          test "$(git -C sam rev-parse HEAD)" = 2645132f3f75ef2aaa25621d9b259d9404a6afa7
+          export SAM_SOURCE_ROOT="$PWD/sam"
+          node --check sam/src/r2/sam.js
+          (cd mw && python3 scripts/build_template.py --check && node --test tests/engine.test.cjs tests/storage.test.cjs tests/i01.test.cjs tests/lock-safety.test.cjs tests/sam-i01.test.cjs) | tee evidence/current.log
+          grep -Fx '# tests 31' evidence/current.log
+          grep -Fx '# pass 31' evidence/current.log
+          grep -Fx '# fail 0' evidence/current.log
+          grep -Fx '# skipped 0' evidence/current.log
+          grep -Fx '# cancelled 0' evidence/current.log
+      - name: Double build and verify fixed candidate bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          for round in a b; do
+            python3 mw/scripts/s03/package.py sam --repo sam --commit 2645132f3f75ef2aaa25621d9b259d9404a6afa7 --source src/r2/sam.js --out "build-$round/sam"
+            python3 mw/scripts/s03/package.py mw --repo mw --commit f993ddfa23c566ad0dc22670381ec9c1fc1678e6 --source src/r2/moneywidget.template.js --schema-json src/r2/data-schema.json --version 0.1.1 --channel test --out "build-$round/mw"
+          done
+          diff -r build-a build-b
+          mkdir -p candidate
+          cp -r build-a/sam build-a/mw evidence candidate/
+          (cd build-a && find sam mw -type f -print0 | sort -z | xargs -0 sha256sum) > candidate/build-a.sha256
+          (cd build-b && find sam mw -type f -print0 | sort -z | xargs -0 sha256sum) > candidate/build-b.sha256
+          cmp candidate/build-a.sha256 candidate/build-b.sha256
+          (cd candidate && sha256sum -c build-a.sha256)
+          cat candidate/build-a.sha256
+          git -C mw diff --exit-code
+          git -C sam diff --exit-code
+      - uses: actions/upload-artifact@v4
+        with:
+          name: i01-canonical-integration-not-release
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 14

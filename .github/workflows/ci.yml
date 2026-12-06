@@ -1,18 +1,56 @@
 name: CI
-
 on:
   push:
   pull_request:
-
 permissions:
   contents: read
-
 jobs:
-  test:
+  historical:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 74d10c10e684d060eb87b32c3ea2181597737ab9
+          path: historical
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm run check
+      - name: Historical regression on fixed original source
+        working-directory: historical
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 74d10c10e684d060eb87b32c3ea2181597737ab9
+          npm run check
+  current:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: mw
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: s10459020/SAM
+          ref: 2645132f3f75ef2aaa25621d9b259d9404a6afa7
+          path: sam
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Current product regression and legacy launcher
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C sam rev-parse HEAD)" = 2645132f3f75ef2aaa25621d9b259d9404a6afa7
+          export SAM_SOURCE_ROOT="$PWD/sam"
+          cd mw
+          node scripts/build.mjs --check
+          node --test test/core.test.cjs test/dist.test.cjs
+          python3 scripts/build_template.py --check
+          node --test tests/engine.test.cjs tests/storage.test.cjs tests/i01.test.cjs tests/lock-safety.test.cjs tests/sam-i01.test.cjs | tee "$RUNNER_TEMP/current.log"
+          grep -Fx '# tests 31' "$RUNNER_TEMP/current.log"
+          grep -Fx '# pass 31' "$RUNNER_TEMP/current.log"
+          grep -Fx '# fail 0' "$RUNNER_TEMP/current.log"
+          grep -Fx '# cancelled 0' "$RUNNER_TEMP/current.log"
+          grep -Fx '# skipped 0' "$RUNNER_TEMP/current.log"

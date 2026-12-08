@@ -46,31 +46,39 @@ jobs:
           assert json.loads(mb)=={'schema':'sam-release/v3-candidate','component':'app','packageId':'moneywidget','channel':'test','abi':'sam-app/v2-candidate','version':'1.1.1','buildCommit':'962baf2a1527157261352b993826eeab81b213d1','tag':stem+'-v1.1.1','platform':'scriptable-ios','asset':{'name':p,'bytes':len(b),'sha256':sha(b)}}
           Path('/tmp/mw',p).write_bytes(b);Path('/tmp/mw',m).write_bytes(mb)
           PY
-      - name: Create new exact tag and draft, verify assets, publish without overwrite
+      - name: Resume existing exact draft without reupload or replacement
         run: |
           set -euo pipefail
-          for endpoint in "git/ref/tags/$TAG" "releases/tags/$TAG"; do
-            if gh api --include "repos/$GH_REPO/$endpoint" > /tmp/check 2>/tmp/check-err; then echo "Ref or release already exists; stop"; exit 1; fi
-            grep -Eq '^HTTP/[0-9.]+ 404([[:space:]]|$)' /tmp/check
-          done
-          gh api -X POST repos/$GH_REPO/git/refs -f ref="refs/tags/$TAG" -f sha="$SOURCE" > /tmp/tag.json
-          test "$(jq -r '.object.sha' /tmp/tag.json)" = "$SOURCE"
-          gh api -X POST repos/$GH_REPO/releases -f tag_name="$TAG" -f target_commitish="$SOURCE" -f name="MoneyWidget Test 1.1.1" -f body="Independent Test package for SAM. Synthetic data only. v7 financial operations retained; Widget read-only." -F draft=true -F prerelease=true > /tmp/draft.json
-          RID="$(jq -r '.id' /tmp/draft.json)"
-          test "$(jq -r '.draft and .prerelease' /tmp/draft.json)" = true
-          gh release upload "$TAG" /tmp/mw/* --repo "$GH_REPO"
-          gh api repos/$GH_REPO/releases/$RID > /tmp/release.json
+          test "$(gh api repos/$GH_REPO/git/ref/tags/$TAG --jq '.object.type+" "+.object.sha')" = "commit $SOURCE"
+          gh api --paginate --slurp repos/$GH_REPO/releases?per_page=100 > /tmp/releases.json
           python - <<'PY'
-          import json,hashlib,os
+          import json,os,hashlib
           from pathlib import Path
-          r=json.load(open('/tmp/release.json'));assert r['draft'] and r['prerelease'] and r['target_commitish']==os.environ['SOURCE'] and r['tag_name']==os.environ['TAG']
+          rs=[r for page in json.load(open('/tmp/releases.json')) for r in page if r['tag_name']==os.environ['TAG']]
+          assert len(rs)==1
+          r=rs[0]
+          assert r['draft'] and r['prerelease'] and r['target_commitish']==os.environ['SOURCE']
+          assert len(r['assets'])==2 and {a['name'] for a in r['assets']}=={p.name for p in Path('/tmp/mw').iterdir()}
+          for a in r['assets']:
+              b=Path('/tmp/mw',a['name']).read_bytes()
+              assert a['state']=='uploaded' and a['size']==len(b) and a['digest']=='sha256:'+hashlib.sha256(b).hexdigest()
+              assert a['id']>0 and a['url']=='https://api.github.com/repos/'+os.environ['GH_REPO']+'/releases/assets/'+str(a['id'])
+              print('VERIFIED_DRAFT_ASSET',a['id'],a['name'],a['size'],a['digest'],a['browser_download_url'])
+          Path('/tmp/draft-id').write_text(str(r['id']))
+          PY
+          RID="$(cat /tmp/draft-id)"
+          gh api -X PATCH repos/$GH_REPO/releases/$RID -F draft=false > /tmp/published.json
+          python - <<'PY'
+          import json,os,hashlib
+          from pathlib import Path
+          r=json.load(open('/tmp/published.json'))
+          assert not r['draft'] and r['prerelease'] and r['target_commitish']==os.environ['SOURCE'] and r['tag_name']==os.environ['TAG']
           assert len(r['assets'])==2
           for a in r['assets']:
               b=Path('/tmp/mw',a['name']).read_bytes()
               assert a['state']=='uploaded' and a['size']==len(b) and a['digest']=='sha256:'+hashlib.sha256(b).hexdigest()
-              assert a['browser_download_url']=='https://github.com/'+os.environ['GH_REPO']+'/releases/download/'+os.environ['TAG']+'/'+a['name']
+              assert a['browser_download_url']=='https://github.com/'+os.environ['GH_REPO']+'/releases/download/'+os.environ['TAG']+'/'+a['name'],a['browser_download_url']
               print('VERIFIED_ASSET',a['id'],a['name'],a['size'],a['digest'])
+          print('RELEASE_ID='+str(r['id']))
+          print('RELEASE_URL='+r['html_url'])
           PY
-          test "$(gh api repos/$GH_REPO/git/ref/tags/$TAG --jq '.object.type+" "+.object.sha')" = "commit $SOURCE"
-          gh api -X PATCH repos/$GH_REPO/releases/$RID -F draft=false --jq '{id,tag_name,target_commitish,prerelease,draft,html_url}'
-          echo "RELEASE_ID=$RID"

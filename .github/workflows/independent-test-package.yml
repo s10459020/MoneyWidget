@@ -1,0 +1,42 @@
+name: Independent MoneyWidget Test package
+on:
+  push:
+    branches: [feature/l12-independent-release, develop]
+    paths: ['src/sam-app-v2/**', '.github/workflows/independent-test-package.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 's10459020/MoneyWidget'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.5'
+      - name: Finance regression and independent reproducible package
+        working-directory: src/sam-app-v2
+        run: |
+          set -euo pipefail
+          node finance.test.js
+          python build-release.py "$GITHUB_SHA" 1.1.1
+          sha256sum built/* > /tmp/mw.sha
+          python build-release.py "$GITHUB_SHA" 1.1.1
+          sha256sum -c /tmp/mw.sha
+          node --check built/sam-app-moneywidget-v2-test.js
+          node - <<'JS'
+          const assert=require('node:assert/strict'),a=require('./built/sam-app-moneywidget-v2-test.js'),m=require('./built/sam-app-moneywidget-v2-test.manifest.json');
+          assert.deepEqual(a.describe(),{component:m.component,packageId:m.packageId,channel:m.channel,abi:m.abi,version:m.version,buildCommit:m.buildCommit});
+          assert.equal(typeof a.run,'function');console.log('PASS independent package identity');
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: moneywidget-test-v1.1.1
+          path: src/sam-app-v2/built/*
+          if-no-files-found: error

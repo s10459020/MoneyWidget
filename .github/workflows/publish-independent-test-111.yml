@@ -1,0 +1,76 @@
+name: Publish fixed independent MoneyWidget Test v1.1.1
+on:
+  push:
+    branches: [feature/l12-moneywidget-test-publication]
+    paths: ['.github/workflows/publish-independent-test-111.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 's10459020/MoneyWidget' && github.ref == 'refs/heads/feature/l12-moneywidget-test-publication'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: s10459020/MoneyWidget
+      SOURCE: 962baf2a1527157261352b993826eeab81b213d1
+      TAG: sam-app-moneywidget-v2-test-v1.1.1
+    steps:
+      - name: Verify completed develop CI and fixed release artifact
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO --jq '.id|tostring')" = '1481589629'
+          test "$(gh api repos/$GH_REPO/git/ref/heads/develop --jq '.object.sha')" = "$SOURCE"
+          test "$(gh api repos/$GH_REPO/actions/runs/48055206558 --jq '.head_sha+" "+.conclusion')" = "$SOURCE success"
+          gh api repos/$GH_REPO/actions/runs/48055206558/artifacts > /tmp/artifacts.json
+          python - <<'PY'
+          import json
+          a=[x for x in json.load(open('/tmp/artifacts.json'))['artifacts'] if x['name']=='moneywidget-test-v1.1.1' and not x['expired']]
+          assert len(a)==1 and a[0]['id']==16164407721 and a[0]['size_in_bytes']==23219 and a[0]['digest']=='sha256:a525948dd642e2760f3f90f37e478d83c38b3c2226f390b2d3bd87b1ffee5c00'
+          PY
+          gh api repos/$GH_REPO/actions/artifacts/16164407721/zip > /tmp/mw.zip
+          echo 'a525948dd642e2760f3f90f37e478d83c38b3c2226f390b2d3bd87b1ffee5c00  /tmp/mw.zip' | sha256sum -c
+          mkdir /tmp/mw
+          python - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          import json,hashlib
+          stem='sam-app-moneywidget-v2-test';p=stem+'.js';m=stem+'.manifest.json'
+          with ZipFile('/tmp/mw.zip') as z:
+              assert sorted(z.namelist())==sorted([p,m]) and z.testzip() is None
+              b=z.read(p);mb=z.read(m)
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          assert len(b)==66093 and sha(b)=='ddfad600728a13dd1e51e92a9fab913d309a07a1c2e11ed00b2114499ce881f5'
+          assert sha(mb)=='47915d107822777d9abd16a99bf4dba44da1bbc1e5daac259258829a125c3566'
+          assert json.loads(mb)=={'schema':'sam-release/v3-candidate','component':'app','packageId':'moneywidget','channel':'test','abi':'sam-app/v2-candidate','version':'1.1.1','buildCommit':'962baf2a1527157261352b993826eeab81b213d1','tag':stem+'-v1.1.1','platform':'scriptable-ios','asset':{'name':p,'bytes':len(b),'sha256':sha(b)}}
+          Path('/tmp/mw',p).write_bytes(b);Path('/tmp/mw',m).write_bytes(mb)
+          PY
+      - name: Create new exact tag and draft, verify assets, publish without overwrite
+        run: |
+          set -euo pipefail
+          for endpoint in "git/ref/tags/$TAG" "releases/tags/$TAG"; do
+            if gh api --include "repos/$GH_REPO/$endpoint" > /tmp/check 2>/tmp/check-err; then echo "Ref or release already exists; stop"; exit 1; fi
+            grep -Eq '^HTTP/[0-9.]+ 404([[:space:]]|$)' /tmp/check
+          done
+          gh api -X POST repos/$GH_REPO/git/refs -f ref="refs/tags/$TAG" -f sha="$SOURCE" > /tmp/tag.json
+          test "$(jq -r '.object.sha' /tmp/tag.json)" = "$SOURCE"
+          gh api -X POST repos/$GH_REPO/releases -f tag_name="$TAG" -f target_commitish="$SOURCE" -f name="MoneyWidget Test 1.1.1" -f body="Independent Test package for SAM. Synthetic data only. v7 financial operations retained; Widget read-only." -F draft=true -F prerelease=true > /tmp/draft.json
+          RID="$(jq -r '.id' /tmp/draft.json)"
+          test "$(jq -r '.draft and .prerelease' /tmp/draft.json)" = true
+          gh release upload "$TAG" /tmp/mw/* --repo "$GH_REPO"
+          gh api repos/$GH_REPO/releases/$RID > /tmp/release.json
+          python - <<'PY'
+          import json,hashlib,os
+          from pathlib import Path
+          r=json.load(open('/tmp/release.json'));assert r['draft'] and r['prerelease'] and r['target_commitish']==os.environ['SOURCE'] and r['tag_name']==os.environ['TAG']
+          assert len(r['assets'])==2
+          for a in r['assets']:
+              b=Path('/tmp/mw',a['name']).read_bytes()
+              assert a['state']=='uploaded' and a['size']==len(b) and a['digest']=='sha256:'+hashlib.sha256(b).hexdigest()
+              assert a['browser_download_url']=='https://github.com/'+os.environ['GH_REPO']+'/releases/download/'+os.environ['TAG']+'/'+a['name']
+              print('VERIFIED_ASSET',a['id'],a['name'],a['size'],a['digest'])
+          PY
+          test "$(gh api repos/$GH_REPO/git/ref/tags/$TAG --jq '.object.type+" "+.object.sha')" = "commit $SOURCE"
+          gh api -X PATCH repos/$GH_REPO/releases/$RID -F draft=false --jq '{id,tag_name,target_commitish,prerelease,draft,html_url}'
+          echo "RELEASE_ID=$RID"

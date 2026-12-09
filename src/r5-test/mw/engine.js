@@ -1,6 +1,6 @@
 'use strict';
 // MoneyWidget R2 M01, deterministic business engine. No IO, UI or platform commits.
-const VERSION='2.0.0', LIMIT=6, MAX_EVENTS=10000, DAY=86400000;
+const VERSION='2.0.0', LIMIT=12, MAX_EVENTS=10000, DAY=86400000;
 const fail=(m)=>{throw new Error(m)}, need=(v,m)=>{if(!v)fail(m)};
 const safe=n=>Number.isSafeInteger(n), positive=n=>safe(n)&&n>0;
 const add=(a,b)=>{need(safe(a)&&safe(b),'INTEGER');const c=a+b;need(safe(c),'OVERFLOW');return c};

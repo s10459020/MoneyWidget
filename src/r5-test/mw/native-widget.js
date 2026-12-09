@@ -3,43 +3,41 @@ const E=require('./engine');
 const need=(x,m)=>{if(!x)throw Error(m)};
 const money=n=>{const a=String(Math.abs(n)).padStart(3,'0');return(n<0?'-':'')+a.slice(0,-2).replace(/\B(?=(\d{3})+(?!\d))/g,',')+(a.endsWith('00')?'':'.'+a.slice(-2))};
 // IDs bind the displayed operation to this exact build, generation, item revision and action.
-function actionID(snap,entryId,kind,i,a){return ['mw15',entryId,snap.generation,kind,i.id,i.revision,a].join(':')}
+function actionID(snap,entryId,kind,i,a){return ['mw150',entryId,snap.generation,kind,i.id,i.revision,a].join(':')}
 function choices(snap,entryId){need(/^[a-f0-9]{64}$/.test(entryId),'MW_ENTRY_ID');const out=[];for(const i of snap.state.items)for(const a of i.shortcuts)out.push({id:actionID(snap,entryId,'debit',i,a.id),label:'−'+money(-a.amount),itemId:i.id,op:{type:'action',itemId:i.id,revision:i.revision,actionId:a.id}});const u=snap.state.undo;if(u){const i=snap.state.items.find(x=>x.id===u.itemId);need(i,'UNDO_STATE');out.push({id:actionID(snap,entryId,'undo',i,u.id),label:'復原',op:{type:'undo',itemId:i.id,revision:i.revision,undoId:u.id}})}return out}
 function currentDay(snap){return snap.date===E.localDate(snap.state.lastTime,snap.state.timeZone)}
 function resolveAction(snap,entryId,action){need(action&&typeof action.id==='string'&&action.id.length<=256&&action.isOn===undefined,'WIDGET_ACTION');need(currentDay(snap),'STALE_FORM_DATE');const selected=choices(snap,entryId).find(c=>c.id===action.id);need(selected,'STALE_WIDGET_ACTION');return selected.op}
-function refreshID(entryId){need(/^[a-f0-9]{64}$/.test(entryId),'MW_ENTRY_ID');return 'mw15:'+entryId+':refresh'}
+function refreshID(entryId){need(/^[a-f0-9]{64}$/.test(entryId),'MW_ENTRY_ID');return 'mw150:'+entryId+':refresh'}
 function isRefresh(entryId,action){return !!action&&action.isOn===undefined&&action.id===refreshID(entryId)}
 function runAction(session,entryId,action){if(isRefresh(entryId,action))return {status:'REFRESHED',snapshot:session.readOnlySnapshot()};return session.commitResolved(snap=>resolveAction(snap,entryId,action))}
-// A conservative large-widget budget; screen width is only an estimate, not a measured widget frame.
-function layoutPlan(count,screenWidth=390){need(Number.isInteger(count)&&count>=0&&count<=6,'WIDGET_COUNT');const screen=Number.isFinite(screenWidth)?screenWidth:390;const compact=screen<380,wide=screen>=420;const width=compact?292:wide?348:320,height=compact?300:wide?356:330,pad=12,head=count>=5?44:52,gap=count>=5?4:count>=3?6:8,available=height-2*pad-head-gap;const row=count?Math.floor((available-(count-1)*gap)/count):0;return {width,height,pad,head,gap,row,mode:count<=2?'roomy':count<=4?'balanced':'dense',inner:width-2*pad}}
+// Point budgets estimate the large Widget frame from screen size; no native frame measurement.
+function layoutPlan(count,screenWidth=390){need(Number.isInteger(count)&&count>=0&&count<=12,'WIDGET_COUNT');const sw=Number.isFinite(screenWidth)?screenWidth:390,compact=sw<380,wide=sw>=420,width=compact?292:wide?348:320,height=compact?300:wide?356:330,pad=8,head=42,gap=count>=9?3:count>=5?4:6,inner=width-2*pad,cols=count<=2?1:2,rows=Math.ceil(count/cols),row=rows?Math.floor((height-2*pad-head-gap-(rows-1)*gap)/rows):0;const tiles=Array.from({length:rows},(_,r)=>{const n=Math.min(cols,count-r*cols),w=Math.floor((inner-(n-1)*gap)/n);return Array.from({length:n},(_,c)=>({index:r*cols+c,width:w,height:row}))});return {width,height,pad,head,gap,inner,cols,rows,row,tiles}}
+function consumption(i){return i.B>0?Math.max(0,Math.min(1,1-i.R/i.B)):i.R<0?1:0}
+function actionZones(width,count){need(Number.isInteger(count)&&count>=0&&count<=2,'ACTION_COUNT');const secondary=count===2?Math.min(width-50,Math.max(44,Math.round(width*.20))):0;return {primary:width-secondary,secondary}}
 function makeWidget(snapshot,{ListWidget,Color,Font,Size,Rect,Point,Path,DrawContext,entryId,Device},message='隔離測試 · 直接扣款'){
  const w=new ListWidget(),screen=Device&&typeof Device.screenSize==='function'?Device.screenSize():null,p=layoutPlan(snapshot?snapshot.view.items.length:0,screen?Math.min(screen.width,screen.height):390);
- const c=(light,dark)=>typeof Color.dynamic==='function'?Color.dynamic(new Color(light),new Color(dark)):new Color(dark);
- const colors={bg:c('#f2f5fa','#101a29'),card:c('#ffffff','#1b2a3d'),text:c('#15283d','#f4f8ff'),muted:c('#526981','#a9bfd6'),track:c('#e1e8f0','#3b4c62'),ok:c('#1676a6','#76c6f2'),warn:c('#94600e','#f4c171'),bad:c('#b53145','#ff92a2'),button:c('#e5eff9','#304963'),disabled:c('#e7ebf0','#253448')};
- const tone=i=>i.R<0?colors.bad:i.fill<.25?colors.warn:colors.ok;
- w.backgroundColor=colors.bg;w.setPadding(p.pad,p.pad,p.pad,p.pad);w.refreshAfterDate=new Date(Date.now()+5*60*1000);
+ const dark=Device&&typeof Device.isUsingDarkAppearance==='function'?Device.isUsingDarkAppearance():true;
+ const color=(l,d)=>new Color(dark?d:l);
+ const colors={bg:color('#f7f8fa','#141c27'),base:color('#edf1f5','#263343'),used:color('#bfd6eb','#3c5872'),warn:color('#f0d6ae','#765a38'),bad:color('#ecc3c8','#793e49'),text:color('#182b3e','#f4f6fa'),muted:color('#40576b','#c3d4e3'),track:color('#d9e0e8','#34465b'),ring:color('#4c86b6','#8cb7d9'),secondary:color('#d8e2ec','#324559')};
+ w.backgroundColor=colors.bg;w.spacing=0;w.setPadding(p.pad,p.pad,p.pad,p.pad);w.refreshAfterDate=new Date(Date.now()+5*60*1000);
  const font=(n,bold=false)=>bold&&typeof Font.semiboldSystemFont==='function'?Font.semiboldSystemFont(n):Font.systemFont(n);
- const txt=(s,v,n,color=colors.text,bold=false)=>{const t=s.addText(v);t.font=font(n,bold);t.textColor=color;t.lineLimit=1;t.minimumScaleFactor=.65;return t};
- const amountSize=(s,max)=>Math.max(9,Math.min(max,Math.floor(max*12/Math.max(12,s.length))));
- const progress=(parent,i,width,ring=false)=>{const f=Math.max(0,Math.min(1,i.fill)),color=tone(i),h=ring?38:5;
-  if(typeof parent.addProgress==='function'){const a=parent.addProgress(f*100,{style:ring?'circular':'linear',progressColor:color,trackColor:colors.track,thickness:ring?4:5});a.size=new Size(ring?h:width,h);return}
-  const d=new DrawContext();d.size=new Size(ring?h:width,h);d.opaque=false;d.respectScreenScale=false;if(ring){d.setStrokeColor(colors.track);d.setLineWidth(4);d.strokeEllipse(new Rect(3,3,32,32));if(f>0){const path=new Path(),n=Math.max(2,Math.ceil(f*40)),pts=[];for(let k=0;k<=n;k++){const a=-Math.PI/2+Math.PI*2*f*k/n;pts.push(new Point(19+16*Math.cos(a),19+16*Math.sin(a)))}path.addLines(pts);d.addPath(path);d.setStrokeColor(color);d.strokePath()}}else{d.setFillColor(colors.track);d.fillRect(new Rect(0,0,width,h));d.setFillColor(color);d.fillRect(new Rect(0,0,width*f,h))}parent.addImage(d.getImage()).imageSize=new Size(ring?h:width,h)};
+ const txt=(s,v,n,c=colors.text,bold=false)=>{const t=s.addText(v);t.font=font(n,bold);t.textColor=c;t.lineLimit=1;t.minimumScaleFactor=.55;return t};
+ const amountSize=(s,max,width)=>Math.max(9,Math.min(max,Math.floor((width-8)/(Math.max(4,s.length)*.57))));
+ const drawFill=(i,width,height)=>{const d=new DrawContext();d.size=new Size(width,height);d.opaque=true;d.respectScreenScale=false;d.setFillColor(colors.base);d.fillRect(new Rect(0,0,width,height));const f=consumption(i);if(f>0){d.setFillColor(i.R<0?colors.bad:f>=.75?colors.warn:colors.used);d.fillRect(new Rect(0,0,width*f,height))}return d.getImage()};
+ const ringImage=(parent,i)=>{const f=consumption(i);if(typeof parent.addProgress==='function'){const a=parent.addProgress(f*100,{style:'circular',progressColor:colors.ring,trackColor:colors.track,thickness:4});a.size=new Size(36,36);return}const d=new DrawContext();d.size=new Size(36,36);d.opaque=false;d.respectScreenScale=false;d.setStrokeColor(colors.track);d.setLineWidth(4);d.strokeEllipse(new Rect(3,3,30,30));if(f>0){const path=new Path(),pts=[],n=Math.max(2,Math.ceil(f*40));for(let k=0;k<=n;k++){const a=-Math.PI/2+Math.PI*2*f*k/n;pts.push(new Point(18+15*Math.cos(a),18+15*Math.sin(a)))}path.addLines(pts);d.addPath(path);d.setStrokeColor(colors.ring);d.strokePath()}parent.addImage(d.getImage()).imageSize=new Size(36,36)};
  if(!snapshot){txt(w,'MoneyWidget · 測試',15);w.addSpacer();txt(w,message,12);return w}
- const view=snapshot.view,head=w.addStack();head.centerAlignContent();head.size=new Size(0,p.head);const ring=head.addStack();ring.centerAlignContent();ring.size=new Size(42,42);progress(ring,view.total,38,true);if(typeof ring.setAction==='function')ring.setAction('重新整理總覽',{id:refreshID(entryId)});head.addSpacer(8);const info=head.addStack();info.layoutVertically();txt(info,'總剩餘 · Test',10,colors.muted);const total='$'+money(view.total.R);txt(info,total,amountSize(total,p.mode==='dense'?22:26),tone(view.total),true);
- const native=typeof head.setAction==='function',day=currentDay(snapshot),opts=native&&day?choices(snapshot,entryId):[];txt(info,!native?'需新版 Scriptable · 唯讀':!day?'跨日 · 開啟管理結算':message,9,colors.muted);head.addSpacer();
- const button=(parent,label,choice,width,height)=>{const b=parent.addStack();b.centerAlignContent();b.cornerRadius=9;b.backgroundColor=choice?colors.button:colors.disabled;b.size=new Size(width,height);b.setPadding(2,3,2,3);b.addSpacer();txt(b,label,amountSize(label,p.mode==='dense'?12:15),choice?colors.text:colors.muted,true);b.addSpacer();if(choice)b.setAction(label,{id:choice.id});return b};
- button(head,'↶',opts.find(c=>c.op.type==='undo'),34,32);w.addSpacer(p.gap);
- if(!view.items.length){const empty=w.addStack();empty.layoutVertically();empty.backgroundColor=colors.card;empty.cornerRadius=12;empty.setPadding(14,14,14,14);txt(empty,'尚無預算項目',17,colors.text,true);empty.addSpacer(6);txt(empty,'開啟 MoneyWidget 新增',13,colors.muted);w.addSpacer();return w}
- for(const [index,i] of view.items.entries()){if(index)w.addSpacer(p.gap);const itemOpts=opts.filter(o=>o.itemId===i.id),row=w.addStack();row.size=new Size(0,p.row);row.backgroundColor=colors.card;row.cornerRadius=p.mode==='dense'?9:13;const inset=p.mode==='dense'?5:9;row.setPadding(inset,inset,inset,inset);row.centerAlignContent();
-  const balance='$'+money(i.R);
-  if(p.mode==='roomy'){
-   row.layoutVertically();row.addSpacer();const labels=row.addStack();labels.centerAlignContent();txt(labels,i.name,p.mode==='roomy'?16:13,colors.text,true);labels.addSpacer(4);txt(labels,balance,amountSize(balance,p.mode==='roomy'?21:16),tone(i),true);row.addSpacer(4);progress(row,i,p.inner-inset*2);
-   if(itemOpts.length){row.addSpacer(5);const buttons=row.addStack(),bw=Math.floor((p.inner-2*inset-(itemOpts.length-1)*6)/itemOpts.length);for(const [j,o] of itemOpts.entries()){if(j)buttons.addSpacer(6);button(buttons,o.label,o,bw,p.mode==='roomy'?32:23)}}
-   row.addSpacer();
-  }else{
-   const detail=row.addStack();detail.layoutVertically();const buttonW=p.mode==='dense'?58:64,used=itemOpts.length*(buttonW+4),dw=p.inner-2*inset-used;detail.size=new Size(Math.max(84,dw),0);const labels=detail.addStack();if(p.mode==='balanced'){labels.layoutVertically();txt(labels,i.name,12,colors.text,true);txt(labels,balance,amountSize(balance,15),tone(i),true)}else{txt(labels,i.name,11,colors.text,true);labels.addSpacer(2);txt(labels,balance,amountSize(balance,13),tone(i),true)}detail.addSpacer(3);progress(detail,i,Math.max(70,dw));for(const o of itemOpts){row.addSpacer(4);button(row,o.label,o,buttonW,Math.max(25,p.row-2*inset))}
-  }
- }
+ const view=snapshot.view,head=w.addStack();head.size=new Size(0,p.head);head.centerAlignContent();head.spacing=0;
+ const ring=head.addStack();ring.size=new Size(42,42);ring.centerAlignContent();ring.addSpacer();ringImage(ring,view.total);ring.addSpacer();const native=typeof ring.setAction==='function',day=currentDay(snapshot);if(native)ring.setAction('重新整理總覽',{id:refreshID(entryId)});head.addSpacer(6);
+ const info=head.addStack();info.layoutVertically();info.spacing=0;const total='$'+money(view.total.R);txt(info,total,amountSize(total,23,p.inner-94),colors.text,true);txt(info,!native?'需新版 Scriptable · 唯讀':!day?'跨日 · 開啟管理結算':message,9,colors.muted);head.addSpacer();
+ const opts=native&&day?choices(snapshot,entryId):[],undo=opts.find(o=>o.op.type==='undo'),u=head.addStack();u.size=new Size(38,38);u.centerAlignContent();u.addSpacer();txt(u,'↶',21,undo?colors.text:colors.track,true);u.addSpacer();if(undo)u.setAction('復原最近扣款',{id:undo.id});w.addSpacer(p.gap);
+ if(!view.items.length){txt(w,'尚無預算項目',16);w.addSpacer(5);txt(w,'開啟 MoneyWidget 新增',12,colors.muted);return w}
+ for(const [ri,tiles] of p.tiles.entries()){if(ri)w.addSpacer(p.gap);const row=w.addStack();row.spacing=0;row.size=new Size(0,p.row);
+ for(const [ci,g] of tiles.entries()){if(ci)row.addSpacer(p.gap);const i=view.items[g.index],itemOpts=opts.filter(o=>o.itemId===i.id),zone=actionZones(g.width,itemOpts.length);
+ const tile=row.addStack();tile.size=new Size(g.width,g.height);tile.spacing=0;tile.cornerRadius=p.rows>=5?6:10;tile.backgroundImage=drawFill(i,g.width,g.height);tile.setPadding(0,0,0,0);
+ const primary=tile.addStack();primary.size=new Size(zone.primary,g.height);primary.layoutVertically();primary.spacing=0;primary.setPadding(3,6,3,4);primary.addSpacer();const balance='$'+money(i.R);txt(primary,i.name,p.rows>=5?10:p.rows>=3?12:15,colors.muted);txt(primary,balance,amountSize(balance,p.rows>=5?15:p.rows>=3?19:28,zone.primary),colors.text,true);primary.addSpacer();
+ if(itemOpts[0])primary.setAction(i.name+' 扣款 '+itemOpts[0].label,{id:itemOpts[0].id});
+ if(zone.secondary){const second=tile.addStack();second.size=new Size(zone.secondary,g.height);second.centerAlignContent();second.spacing=0;second.backgroundColor=colors.secondary;second.setPadding(2,2,2,2);second.addSpacer();txt(second,itemOpts[1].label,amountSize(itemOpts[1].label,p.rows>=5?11:13,zone.secondary),colors.text,true);second.addSpacer();second.setAction(i.name+' 次要扣款 '+itemOpts[1].label,{id:itemOpts[1].id})}
+ }}
  return w
 }
-module.exports={makeWidget,choices,resolveAction,runAction,currentDay,money,layoutPlan,refreshID,isRefresh};
+module.exports={makeWidget,choices,resolveAction,runAction,currentDay,money,layoutPlan,refreshID,isRefresh,consumption,actionZones};

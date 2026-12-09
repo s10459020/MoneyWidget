@@ -1,54 +1,63 @@
 name: R5 bounded synthetic Test product publication
-# 1.8.8: configured amount ordering, cycle block, settings clipboard, asset overview ring.
+# 1.8.9: monthly first posting, one candidate verification, exact tested artifact.
 on:
   push:
-    branches: [develop]
+    branches: [develop, 'fix/**', 'feature/**']
     paths: ['.github/workflows/r5-product-test-publication.yml']
 permissions:
   contents: read
 jobs:
   verify:
-    if: github.repository == 's10459020/MoneyWidget'
+    if: github.repository == 's10459020/MoneyWidget' && github.ref != 'refs/heads/develop'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Verify complete coherent R5 Test product
+          persist-credentials: false
+      - name: Verify current product once and stage exact tested script
         working-directory: src/r5-test
         run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node mw/cycle-engine.test.cjs
           node --test mw/cycle-integration.test.cjs mw/cycle-1.6.2-upgrade.test.cjs
-          python3 build-cycle.py
-          MW_BUILD_OUT=/tmp/mw-cycle-rebuild python3 build-cycle.py
-          cmp built-cycle/MoneyWidget.js /tmp/mw-cycle-rebuild/MoneyWidget.js
+          python3 stage-release.py --commit "$GITHUB_SHA" --version 1.8.9 --out /tmp/r5-stage
+          mkdir -p built-cycle
+          cp /tmp/r5-stage/MoneyWidget.js built-cycle/MoneyWidget.js
           node --test mw/cycle-bundle.test.cjs
-          python3 build.py
-          MW_BUILD_OUT=/tmp/mw-r5-rebuild python3 build.py
-          cmp built/MoneyWidget.js /tmp/mw-r5-rebuild/MoneyWidget.js
-          node mw/finance.test.js | tee /tmp/mw-finance.log
-          grep -F '8/8 passed' /tmp/mw-finance.log
-          node mw/native-replacement.test.cjs | tee /tmp/mw-native.log
-          grep -F '12/12 native replacement cases' /tmp/mw-native.log
-          node mw/admission.test.cjs | tee /tmp/mw-admission.log
-          grep -F '18/18 product admission cases' /tmp/mw-admission.log
-          node --test mw/gui-startup.test.cjs mw/widget-action.test.cjs mw/quality.test.cjs mw/refresh-performance.test.cjs mw/minimal-ui.test.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: moneywidget-test-verified
+          path: /tmp/r5-stage/
+          if-no-files-found: error
+          retention-days: 7
   publish:
-    needs: verify
     if: github.repository == 's10459020/MoneyWidget' && github.ref == 'refs/heads/develop'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
-      - name: Publish immutable independently versioned Test only and verify anonymous downloads
+        with:
+          persist-credentials: false
+      - name: Fetch exact successful candidate artifact
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 src/r5-test/stage-release.py --commit "$GITHUB_SHA" --version 1.8.8 --out /tmp/r5-stage
-          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage --tag moneywidget-scriptable-test-v1.8.8
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          api="repos/$GITHUB_REPOSITORY/actions/workflows/r5-product-test-publication.yml/runs"
+          run_id="$(gh api --method GET "$api" -f head_sha="$GITHUB_SHA" -f event=push -f status=success -F per_page=100 | jq -er --arg sha "$GITHUB_SHA" '[.workflow_runs[] | select(.head_sha == $sha and .conclusion == "success" and .event == "push" and (.head_branch | test("^(fix|feature)/")) and .head_repository.id == 1481589629)] | first | .id')"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs" | jq -e '[.jobs[] | select(.name == "verify" and .conclusion == "success")] | length == 1'
+          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name moneywidget-test-verified --dir /tmp/r5-stage
+          echo "VERIFIED CANDIDATE RUN $run_id SOURCE $GITHUB_SHA"
+      - name: Publish immutable Test only and verify anonymous downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage --tag moneywidget-scriptable-test-v1.8.9

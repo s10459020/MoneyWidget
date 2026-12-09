@@ -140,6 +140,37 @@ function progress(i,today){
 }
 function kind(i){return isComp(i)?'compensation':i.rules[0].resetBeforeCredit?'reset':'accumulate'}
 const rank={compensation:0,accumulate:1,reset:2};
-function sortAmount(i){return isComp(i)?i.R:(i.pendingCycle?.rule??i.rules[0]).amount}
-function view(s,now=s.lastTime){validate(s);need(now>=s.lastTime,'CLOCK_ROLLBACK');const today=localDate(now,s.timeZone);return {items:s.items.slice().sort((a,b)=>rank[kind(a)]-rank[kind(b)]||sortAmount(b)-sortAmount(a)||Number(a.id.slice(1))-Number(b.id.slice(1))).map(i=>({id:i.id,name:i.name,revision:i.revision,shortcuts:derivedActions(i),...ratio(i.R,isComp(i)?0:i.B),type:kind(i),...(isComp(i)?{fill:Math.max(0,Math.min(1,i.R/(i.growthLimit??growthLimit(i.R))))}:{}),period:progress(i,today),negative:i.R<0})),total:totals(s),undo:copy(s.undo)}}
+function configuredRule(i){return i.pendingCycle?.rule??i.rules[0]}
+function sortAmount(i){return isComp(i)?i.R:configuredRule(i).amount}
+// Read-only calendar projection, including dates before the first eligible credit.
+// Extrapolate recurrence phase backwards without creating any occurrence or transaction.
+function calendarPhase(r,today){
+ const [y,m,d]=parts(r.anchor),[Y,M,D]=parts(today);
+ let k,at;
+ if(r.unit==='month'||r.unit==='year'){
+  const step=BigInt(r.every)*(r.unit==='year'?12n:1n),a=BigInt((y-1)*12+m-1),t=BigInt((Y-1)*12+M-1);
+  const q=t-a;let j=q/step;if(q<0n&&q%step!==0n)j--;
+  k=j;at=z=>{const v=a+z*step;if(v<0n||v>=9999n*12n)return null;const n=Number(v);return dateText(Math.floor(n/12)+1,n%12+1,d)};
+ }else{
+  const step=BigInt(r.every)*(r.unit==='week'?7n:1n),a=BigInt(date(y,m,d).getTime()/DAY),t=BigInt(date(Y,M,D).getTime()/DAY),q=t-a;let j=q/step;if(q<0n&&q%step!==0n)j--;
+  k=j;at=z=>{const v=a+z*step;if(v<BigInt(date(1,1,1).getTime()/DAY)||v>BigInt(date(9999,12,31).getTime()/DAY))return null;const dt=new Date(Number(v)*DAY);return dateText(dt.getUTCFullYear(),dt.getUTCMonth()+1,dt.getUTCDate())};
+ }
+ let start=at(k);if(start===null||start>today){k--;start=at(k)}
+ const end=at(k+1n);if(start===null||end===null||!(start<=today&&today<end))return null;
+ return {start,end,d:days(start,today)+1,n:days(start,end)};
+}
+function budgetProgress(i,today){
+ if(isComp(i))return null;
+ const r=configuredRule(i),P=BigInt(r.amount),R=BigInt(i.R),deficit=P>R?P-R:0n;
+ const shortfall=P===0n?null:Number(deficit)/Number(P),phase=calendarPhase(r,today);
+ const expected=phase?phase.d/phase.n:null;
+ const out={baseline:r.amount,shortfall,expected,start:phase?.start??null,end:phase?.end??null,status:'normal'};
+ if(!i.cycle.enabled)out.status='disabled';
+ else if(i.cycle.threshold===0)out.status='warnings-off';
+ else if(P===0n||!phase)out.status='no-baseline';
+ else if((occurrence(i.rules[0],i.rules[0].nextOccurrence)??'9999-12-31')<=today||i.pendingCycle&&i.pendingCycle.date<=today)out.status='settlement-required';
+ else{const N=BigInt(phase.n),D=BigInt(phase.d),diff=deficit*N-P*D;out.status=deficit>P?'over-supplement':diff*100n>=BigInt(i.cycle.threshold)*P*N?'ahead-N':diff>0n?'ahead':'normal'}
+ return out;
+}
+function view(s,now=s.lastTime){validate(s);need(now>=s.lastTime,'CLOCK_ROLLBACK');const today=localDate(now,s.timeZone);return {items:s.items.slice().sort((a,b)=>rank[kind(a)]-rank[kind(b)]||sortAmount(b)-sortAmount(a)||Number(a.id.slice(1))-Number(b.id.slice(1))).map(i=>({id:i.id,name:i.name,revision:i.revision,shortcuts:derivedActions(i),...ratio(i.R,isComp(i)?0:configuredRule(i).amount),budget:budgetProgress(i,today),type:kind(i),...(isComp(i)?{fill:Math.max(0,Math.min(1,i.R/(i.growthLimit??growthLimit(i.R))))}:{}),period:progress(i,today),negative:i.R<0})),total:totals(s),undo:copy(s.undo)}}
 module.exports=Object.freeze({VERSION,MAX_EVENTS,create,parseMoney,localDate,occurrence,settle,apply,view,validate,migrate,normalize,growthLimit});

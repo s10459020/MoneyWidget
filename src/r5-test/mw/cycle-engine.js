@@ -16,7 +16,6 @@ function localDate(ms,tz){need(safe(ms)&&Math.abs(ms)<=8640000000000000,'TIME');
 function create({timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone,now}={}){tzFormatter(timeZone);localDate(now,timeZone);return {schemaVersion:3,timeZone,nextId:1,lastTime:now,items:[],undo:null};}
 function nextId(s,prefix){const n=s.nextId;need(positive(n),'ID_COUNTER');s.nextId=add(n,1);return prefix+n;}
 function item(s,id){const v=s.items.find(x=>x.id===id);need(v,'ITEM_UNKNOWN');return v;}
-function rule(i,id){const v=i.rules.find(x=>x.id===id);need(v,'RULE_UNKNOWN');return v;}
 function name(x){need(typeof x==='string'&&x.trim().length>0,'NAME');return x.trim();}
 function normalizeSlots(a){need(Array.isArray(a)&&a.length===1&&safe(a[0])&&a[0]<0,'PRIMARY_DEBIT_REQUIRED');return a.slice()}
 function shortcutSlots(a){return a.filter(x=>x.slot===1).map(x=>x.amount)}
@@ -31,7 +30,7 @@ function ratio(R,B){amount(R);need(safe(B)&&B>=0,'BASELINE');const raw=B===0?nul
 function totals(s){let R=0,B=0;for(const i of s.items){R=add(R,i.R);B=add(B,i.B);}return ratio(R,B);}
 
 // Candidate schema 3. Actual available funds and periodic spending are independent.
-const V2=require('./engine');
+const V2=require('./legacy-reader');
 const keys=(o,ks)=>o&&typeof o==='object'&&Object.keys(o).sort().join('|')===ks.slice().sort().join('|');
 const days=(a,b)=>(date(...parts(b))-date(...parts(a)))/DAY;
 function options(o){need(o&&typeof o.enabled==='boolean'&&positive(o.threshold)&&o.threshold<=100,'CYCLE_OPTIONS');return {enabled:o.enabled,threshold:o.threshold}}

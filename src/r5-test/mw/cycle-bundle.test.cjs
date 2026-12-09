@@ -33,7 +33,7 @@ async function fixture(cloud,fn){
 const app={runsInApp:true,runsInWidget:false},widget={runsInApp:false,runsInWidget:true,widgetFamily:'large'};
 for(const cloud of [false,true])test('complete built script '+(cloud?'iCloud':'local')+' app creation, widget refresh, debit, undo and durable state',()=>fixture(cloud,async({run,open,time})=>{
  let r=await run(widget);assert(walk(r.widget).some(n=>n.text?.includes('先在 App 啟用')));
- r=await run(app,{},[{kind:'addItem',fields:form,generation:1}]);assert.deepEqual(r.alerts,['啟用 R5 Test','首次設定']);assert.equal(r.results.length,1);assert.equal(r.results[0].ok,true);assert.equal(open().readOnlySnapshot().state.items[0].rules[0].amount,1000000);
+ r=await run(app,{},[{kind:'addItem',fields:form,generation:1}]);assert.deepEqual(r.alerts,['啟用 R5 Test']);assert.equal(r.results.length,1);assert.equal(r.results[0].ok,true);assert.equal(open().readOnlySnapshot().state.items[0].rules[0].amount,1000000);
  time(due);r=await run(widget);let a=walk(r.widget).filter(n=>n.action);assert.equal(a.length,1);
  r=await run(widget,{widgetAction:{id:a[0].action.id}});assert.equal(open().readOnlySnapshot().state.items[0].R,1300000);a=walk(r.widget).filter(n=>n.action);assert.equal(a.length,3);
  const debit=a[1].action.id;r=await run(widget,{widgetAction:{id:debit}});assert.equal(open().readOnlySnapshot().state.items[0].cycle.S,110000);assert(walk(r.widget).some(n=>n.borderWidth===2));

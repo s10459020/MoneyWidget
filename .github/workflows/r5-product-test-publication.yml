@@ -1,5 +1,5 @@
 name: R5 bounded synthetic Test product publication
-# 1.5.0: minimal management interface; preserve Widget and transaction contract.
+# 1.5.1: verify outer backup lineage, reject changed backup, preserve format and UI.
 on:
   push:
     branches: [develop]
@@ -24,7 +24,7 @@ jobs:
           node mw/finance.test.js | tee /tmp/mw-finance.log
           grep -F '8/8 passed' /tmp/mw-finance.log
           node mw/native-replacement.test.cjs | tee /tmp/mw-native.log
-          grep -F '6/6 native replacement cases' /tmp/mw-native.log
+          grep -F '12/12 native replacement cases' /tmp/mw-native.log
           node mw/admission.test.cjs | tee /tmp/mw-admission.log
           grep -F '18/18 product admission cases' /tmp/mw-admission.log
           node --test mw/gui-startup.test.cjs mw/widget-action.test.cjs mw/quality.test.cjs mw/refresh-performance.test.cjs mw/minimal-ui.test.cjs
@@ -42,5 +42,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 src/r5-test/stage-release.py --commit "$GITHUB_SHA" --version 1.5.0 --out /tmp/r5-stage
-          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage --tag moneywidget-scriptable-test-v1.5.0
+          python3 src/r5-test/stage-release.py --commit "$GITHUB_SHA" --version 1.5.1 --out /tmp/r5-stage
+          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage --tag moneywidget-scriptable-test-v1.5.1

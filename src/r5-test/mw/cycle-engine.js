@@ -21,7 +21,7 @@ function name(x){need(typeof x==='string'&&x.trim().length>0,'NAME');return x.tr
 function normalizeSlots(a){need(Array.isArray(a)&&a.length>=1&&safe(a[0])&&a[0]<0&&a.length<=2&&Array.from(a).every(x=>x===null||safe(x)&&x<0),'SHORTCUTS_0_2_DEBIT');const v=Array.from(a);while(v.length&&v.at(-1)===null)v.pop();return v;}
 function shortcutSlots(a){const slots=[null,null];for(const x of a)slots[x.slot-1]=x.amount;return normalizeSlots(slots);}
 function shortcuts(s,a){return normalizeSlots(a).flatMap((x,k)=>x===null?[]:[{id:nextId(s,'a'),slot:k+1,amount:x}]);}
-function spec(r){need(r&&['day','week','month','year'].includes(r.unit)&&positive(r.every)&&typeof r.resetBeforeCredit==='boolean','RULE');const p=parts(r.anchor);if(r.unit==='month'||r.unit==='year')need(p[2]<=28,'DAY_1_28');return {unit:r.unit,every:r.every,anchor:r.anchor,amount:amount(r.amount,'positive'),resetBeforeCredit:r.resetBeforeCredit};}
+function spec(r){need(r&&['day','week','month','year'].includes(r.unit)&&positive(r.every)&&typeof r.resetBeforeCredit==='boolean','RULE');const p=parts(r.anchor);if(r.unit==='month'||r.unit==='year')need(p[2]<=28,'DAY_1_28');return {unit:r.unit,every:r.every,anchor:r.anchor,amount:(need(safe(r.amount)&&r.amount>=0,'CREDIT_AMOUNT'),r.amount),resetBeforeCredit:r.resetBeforeCredit};}
 function occurrence(r,k){need(safe(k)&&k>=0,'OCCURRENCE');const [y,m,d]=parts(r.anchor);const n=k*r.every;need(safe(n),'PERIOD_OVERFLOW');if(r.unit==='month'||r.unit==='year'){const v=(y-1)*12+m-1+n*(r.unit==='year'?12:1);if(!safe(v)||v>=9999*12)return null;return dateText(Math.floor(v/12)+1,v%12+1,d);}const step=n*(r.unit==='week'?7:1);if(!safe(step)||step>3660000)return null;const t=new Date(date(y,m,d).getTime()+step*DAY);if(!Number.isFinite(t.getTime())||t.getUTCFullYear()>9999)return null;return dateText(t.getUTCFullYear(),t.getUTCMonth()+1,t.getUTCDate());}
 function firstAfter(r,cutoff){if(r.anchor>cutoff)return 0;const [y,m,d]=parts(r.anchor),[Y,M,D]=parts(cutoff);let units;if(r.unit==='month')units=(Y-y)*12+M-m;else if(r.unit==='year')units=Y-y;else units=Math.floor((date(Y,M,D)-date(y,m,d))/DAY/(r.unit==='week'?7:1));let k=Math.max(0,Math.floor(units/r.every));let v=occurrence(r,k);while(v!==null&&v<=cutoff){k=add(k,1);v=occurrence(r,k);}return k;}
 function newRule(s,i,r,now,old){const v=spec(r);const rev=old?add(old.revision,1):1;return {...v,id:old?old.id:nextId(s,'r'),revision:rev,effectiveAt:now,nextOccurrence:firstAfter(v,localDate(now,s.timeZone))};}
@@ -40,23 +40,48 @@ function validate(s){
  const today=localDate(s.lastTime,s.timeZone),seen=new Set();
  function id(x,p){need(typeof x==='string'&&new RegExp('^'+p+'[1-9]\\d*$').test(x)&&positive(Number(x.slice(1)))&&Number(x.slice(1))<s.nextId&&!seen.has(x),'ID');seen.add(x)}
  for(const i of s.items){
- need(keys(i,['id','name','R','B','revision','shortcuts','rules','cycle','scheduled']),'ITEM_SHAPE');id(i.id,'i');name(i.name);amount(i.R);need(safe(i.B)&&i.B>=0&&positive(i.revision)&&Array.isArray(i.shortcuts)&&i.shortcuts.length<=2&&Array.isArray(i.rules)&&i.rules.length===1&&Array.isArray(i.scheduled),'ITEM_STATE');
+ need((keys(i,['id','name','R','B','revision','shortcuts','rules','cycle','scheduled'])||keys(i,['id','name','R','B','revision','shortcuts','rules','cycle','scheduled','pendingCycle'])),'ITEM_SHAPE');id(i.id,'i');name(i.name);amount(i.R);need(safe(i.B)&&i.B>=0&&positive(i.revision)&&Array.isArray(i.shortcuts)&&i.shortcuts.length<=2&&Array.isArray(i.rules)&&i.rules.length===1&&Array.isArray(i.scheduled),'ITEM_STATE');
  let slot=0;for(const a of i.shortcuts){id(a.id,'a');need(keys(a,['id','slot','amount'])&&safe(a.amount)&&a.amount<0&&Number.isInteger(a.slot)&&a.slot>slot&&a.slot<=2,'DEBIT');slot=a.slot}
  const r=i.rules[0];id(r.id,'r');spec(r);need(keys(r,['unit','every','anchor','amount','resetBeforeCredit','id','revision','effectiveAt','nextOccurrence'])&&positive(r.revision)&&safe(r.effectiveAt)&&r.effectiveAt<=s.lastTime&&safe(r.nextOccurrence)&&r.nextOccurrence===firstAfter(r,today),'RULE_STATE');
+ if(i.pendingCycle!==undefined){const p=i.pendingCycle;need(keys(p,['date','rule'])&&p.date>today,'PENDING_CYCLE');parts(p.date);spec(p.rule);need(occurrence(p.rule,firstAfter(p.rule,p.date))!==null,'NO_FUTURE_CYCLE')}
  const c=i.cycle;need(keys(c,['enabled','threshold','start','end','P','S']),'CYCLE_STATE');options(c);need(safe(c.S)&&c.S>=0,'SPENT');
- if(c.start===null)need(c.end===null&&c.P===0&&c.S===0,'UNKNOWN_PERIOD');else{parts(c.start);parts(c.end);need(c.start<=today&&today<c.end&&positive(c.P)&&c.P===r.amount&&r.nextOccurrence>0&&c.start===occurrence(r,r.nextOccurrence-1)&&c.end===occurrence(r,r.nextOccurrence),'PERIOD_LINEAGE')}
+ if(c.start===null)need(c.end===null&&c.P===0&&c.S===0,'UNKNOWN_PERIOD');else{parts(c.start);parts(c.end);need(c.start<=today&&today<c.end&&safe(c.P)&&c.P>=0&&c.start<c.end&&c.end===occurrence(r,r.nextOccurrence),'PERIOD_LINEAGE')}
  for(const q of i.scheduled){need(keys(q,['id','date','amount']),'ONE_OFF');id(q.id,'q');parts(q.date);need(q.date>today&&positive(q.amount),'ONE_OFF')}
  }
  if(s.undo!==null){const u=s.undo;need(keys(u,['amount','id','itemId'])&&positive(u.amount)&&s.items.some(i=>i.id===u.itemId),'UNDO_STATE');id(u.id,'u');const c=item(s,u.itemId).cycle;need(c.start===null||c.S>=u.amount,'UNDO_SPENT')}
  totals(s);return s;
 }
 function onceCredit(s,i,n){amount(n,'positive');i.R=add(i.R,n);i.B=add(i.B,n);if(s.undo?.itemId===i.id)s.undo=null}
+
+// A change is a setting event, never a credit. The next actual credit alone resets S.
+function activate(s,i,r,now,effective,includeDay=false){
+ const old=i.rules[0],v=viable(newRule(s,i,r,now,old));v.nextOccurrence=firstAfter(v,effective);
+ if(includeDay&&v.nextOccurrence>0&&occurrence(v,v.nextOccurrence-1)===effective)v.nextOccurrence--;
+ viable(v);i.rules=[v];delete i.pendingCycle;
+ if(i.cycle.start!==null)i.cycle.end=occurrence(v,v.nextOccurrence);
+ i.revision=add(i.revision,1);
+}
+function setCycle(s,i,r,when,now,today){
+ const v=spec(r);parts(when);need(when>=today,'CYCLE_EFFECTIVE_DATE');
+ if(when===today){activate(s,i,v,now,today);return}
+ need(occurrence(v,firstAfter(v,when))!==null,'NO_FUTURE_CYCLE');
+ i.pendingCycle={date:when,rule:v};
+}
 function settleIn(s,now){
  need(safe(now)&&now>=s.lastTime,'CLOCK_ROLLBACK');const today=localDate(now,s.timeZone),events=[];
- const push=x=>{need(events.length<MAX_EVENTS,'CATCHUP_LIMIT');events.push(x)};
- for(const i of s.items){const r=i.rules[0];let k=r.nextOccurrence;for(;;){const d=occurrence(r,k);if(d===null||d>today)break;push({kind:'cycle',itemId:i.id,date:d,k,amount:r.amount,id:[i.id,r.id,r.revision,k].join('/')});k=add(k,1)}for(const q of i.scheduled)if(q.date<=today)push({kind:'once',itemId:i.id,date:q.date,amount:q.amount,id:q.id})}
- events.sort((a,b)=>a.date.localeCompare(b.date)||a.itemId.localeCompare(b.itemId)||(a.kind===b.kind?a.id.localeCompare(b.id):a.kind==='cycle'?-1:1));
- for(const e of events){const i=item(s,e.itemId),r=i.rules[0];if(e.kind==='cycle'){need(r.nextOccurrence===e.k,'CURSOR');i.R=add(r.resetBeforeCredit?0:i.R,e.amount);i.B=Math.max(0,i.R);r.nextOccurrence=add(r.nextOccurrence,1);const end=occurrence(r,r.nextOccurrence);need(end!==null,'NO_FUTURE_CYCLE');i.cycle={...options(i.cycle),start:e.date,end,P:e.amount,S:0};if(s.undo?.itemId===i.id)s.undo=null}else{onceCredit(s,i,e.amount);i.scheduled=i.scheduled.filter(q=>q.id!==e.id)}}
+ const order={change:0,cycle:1,once:2};
+ const cmp=(a,b)=>a.date.localeCompare(b.date)||order[a.kind]-order[b.kind]||a.itemId.localeCompare(b.itemId)||a.id.localeCompare(b.id);
+ for(;;){
+ let next=null;const offer=x=>{if(x.date!==null&&x.date<=today&&(!next||cmp(x,next)<0))next=x};
+ for(const i of s.items){const r=i.rules[0];offer({kind:'cycle',itemId:i.id,date:occurrence(r,r.nextOccurrence),amount:r.amount,id:[i.id,r.id,r.revision,r.nextOccurrence].join('/')});
+ if(i.pendingCycle)offer({kind:'change',itemId:i.id,date:i.pendingCycle.date,id:i.id});
+ for(const q of i.scheduled)offer({kind:'once',itemId:i.id,date:q.date,amount:q.amount,id:q.id})}
+ if(!next)break;need(events.length<MAX_EVENTS,'CATCHUP_LIMIT');const i=item(s,next.itemId),r=i.rules[0];
+ if(next.kind==='change')activate(s,i,i.pendingCycle.rule,now,next.date,true);
+ else if(next.kind==='cycle'){if(r.amount>0){i.R=add(r.resetBeforeCredit?0:i.R,r.amount);i.B=Math.max(0,i.R)}r.nextOccurrence=add(r.nextOccurrence,1);const end=occurrence(r,r.nextOccurrence);need(end!==null,'NO_FUTURE_CYCLE');i.cycle={...options(i.cycle),start:next.date,end,P:r.amount,S:0};if(s.undo?.itemId===i.id)s.undo=null}
+ else{onceCredit(s,i,next.amount);i.scheduled=i.scheduled.filter(q=>q.id!==next.id)}
+ events.push(next);
+ }
  s.lastTime=now;return events;
 }
 function settle(state,now){validate(state);const s=copy(state),events=settleIn(s,now);validate(s);return {state:s,events}}
@@ -64,8 +89,9 @@ function apply(state,now,op){
  validate(state);need(op&&typeof op.type==='string','OP');const s=copy(state),events=settleIn(s,now),today=localDate(now,s.timeZone);let i,resultId=null;
  switch(op.type){
  case 'addItem':{need(s.items.length<LIMIT,'ITEM_LIMIT');const R=amount(op.initial??0);i={id:nextId(s,'i'),name:name(op.name),R,B:Math.max(0,R),revision:1,shortcuts:shortcuts(s,op.shortcuts),rules:[],cycle:emptyCycle(op.options),scheduled:[]};i.rules=[viable(newRule(s,i,op.rule,now))];s.items.push(i);resultId=i.id;break}
- case 'editItem':i=item(s,op.itemId);if(op.name!==undefined)i.name=name(op.name);if(op.balance!==undefined){const b=amount(op.balance);if(b!==i.R){i.R=b;if(s.undo?.itemId===i.id)s.undo=null}}if(op.shortcuts!==undefined){const a=normalizeSlots(op.shortcuts);const old=i.shortcuts[0]?.slot===1?shortcutSlots(i.shortcuts):[];if(i.shortcuts[0]?.slot!==1||JSON.stringify(a)!==JSON.stringify(old)){i.shortcuts=shortcuts(s,a);i.revision=add(i.revision,1)}}if(op.rule!==undefined){const r=spec(op.rule),old=spec(i.rules[0]);if(JSON.stringify(r)!==JSON.stringify(old)){need(op.confirmed===true,'CYCLE_CONFIRM');i.rules=[viable(newRule(s,i,r,now,i.rules[0]))];i.cycle=emptyCycle(op.options??i.cycle);i.revision=add(i.revision,1);if(s.undo?.itemId===i.id)s.undo=null}else if(op.options)i.cycle={...i.cycle,...options(op.options)}}else if(op.options)i.cycle={...i.cycle,...options(op.options)};break;
- case 'setCycle':i=item(s,op.itemId);need(op.confirmed===true,'CYCLE_CONFIRM');i.rules=[viable(newRule(s,i,op.rule,now,i.rules[0]))];i.cycle=emptyCycle(op.options??i.cycle);i.revision=add(i.revision,1);if(s.undo?.itemId===i.id)s.undo=null;break;
+ case 'editItem':i=item(s,op.itemId);if(op.name!==undefined)i.name=name(op.name);if(op.balance!==undefined){const b=amount(op.balance);if(b!==i.R){i.R=b;if(s.undo?.itemId===i.id)s.undo=null}}if(op.shortcuts!==undefined){const a=normalizeSlots(op.shortcuts);const old=i.shortcuts[0]?.slot===1?shortcutSlots(i.shortcuts):[];if(i.shortcuts[0]?.slot!==1||JSON.stringify(a)!==JSON.stringify(old)){i.shortcuts=shortcuts(s,a);i.revision=add(i.revision,1)}}if(op.rule!==undefined){const r=spec(op.rule),old=spec(i.rules[0]);if(JSON.stringify(r)!==JSON.stringify(old)||op.effectiveDate!==undefined){need(op.confirmed===true,'CYCLE_CONFIRM');setCycle(s,i,r,op.effectiveDate??today,now,today)}}if(op.options)i.cycle={...i.cycle,...options(op.options)};break;
+ case 'setCycle':i=item(s,op.itemId);need(op.confirmed===true,'CYCLE_CONFIRM');setCycle(s,i,op.rule,op.effectiveDate??today,now,today);if(op.options)i.cycle={...i.cycle,...options(op.options)};break;
+ case 'cancelCycle':i=item(s,op.itemId);need(op.confirmed===true&&i.pendingCycle,'PENDING_CYCLE');delete i.pendingCycle;break;
  case 'setOptions':i=item(s,op.itemId);i.cycle={...i.cycle,...options(op.options)};break;
  case 'credit':i=item(s,op.itemId);onceCredit(s,i,op.amount);break;
  case 'scheduleCredit':i=item(s,op.itemId);parts(op.date);need(op.date>today,'FUTURE_DATE_REQUIRED');resultId=nextId(s,'q');i.scheduled.push({id:resultId,date:op.date,amount:amount(op.amount,'positive')});break;
@@ -78,20 +104,17 @@ function apply(state,now,op){
  }
  validate(s);return {state:s,events,resultId};
 }
-// User-authorized migration only. Keep source unchanged; require explicit choice of retired rules.
-// Never infer historical spend from remaining balance, or credit today's past events twice.
-function migrate(old,choices,now){
- V2.validate(old);need(safe(now)&&now>=old.lastTime,'CLOCK_ROLLBACK');old=V2.settle(old,now).state;
- need(choices&&Object.keys(choices).sort().join('|')===old.items.map(i=>i.id).sort().join('|'),'MIGRATION_CHOICES');
- const s=copy(old);s.schemaVersion=3;s.lastTime=now;
- for(const i of s.items){const c=choices[i.id];need(c&&Array.isArray(c.retire),'MIGRATION_CHOICE');const oldRules=i.rules;const chosen=oldRules.find(r=>r.id===c.keep);need(c.keep===undefined?!!c.rule:!!chosen&&!c.rule,'MIGRATION_CYCLE');need(c.retire.slice().sort().join('|')===oldRules.filter(r=>r!==chosen).map(r=>r.id).sort().join('|'),'EXPLICIT_RETIRE');i.rules=[viable(chosen?chosen:newRule(s,i,c.rule,now))];i.cycle=emptyCycle(c.options);i.scheduled=[]}
- validate(s);return s;
+// Fixed defaults, no special upgrade form. Settle known old due events first.
+function migrate(old,now){
+ V2.validate(old);const s=V2.settle(old,now).state;need(now>=old.lastTime,'CLOCK_ROLLBACK');s.schemaVersion=3;
+ for(const i of s.items){const r=i.rules[0]??newRule(s,i,{unit:'month',every:1,anchor:localDate(now,s.timeZone).slice(0,7)+'-01',amount:0,resetBeforeCredit:false},now);i.rules=[viable(r)];i.cycle=emptyCycle({enabled:r.amount>0,threshold:10});i.scheduled=[]}
+ return validate(s);
 }
 function progress(i,today){
  const c=i.cycle;
  if(!c.enabled)return {status:'disabled',actual:null,expected:null,lead:null};
- if(c.start===null)return {status:'awaiting-cycle',actual:null,expected:null,lead:null};
- if(today>=c.end)return {status:'settlement-required',actual:null,expected:null,lead:null};
+ if(c.start===null||c.P===0)return {status:'awaiting-cycle',actual:null,expected:null,lead:null};
+ if(today>=c.end||i.pendingCycle&&today>=i.pendingCycle.date)return {status:'settlement-required',actual:null,expected:null,lead:null};
  const n=days(c.start,c.end),d=days(c.start,today)+1;need(n>0&&d>0&&d<=n,'PERIOD_DAY');
  // Exact integer comparison, not a floating point boundary decision.
  const P=BigInt(c.P),S=BigInt(c.S),D=BigInt(d),N=BigInt(n),diff=S*N-P*D;

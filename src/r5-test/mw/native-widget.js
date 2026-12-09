@@ -30,12 +30,12 @@ function makeWidget(snapshot,{ListWidget,Color,Font,Size,Rect,Point,Path,DrawCon
  if(!view.items.length){const empty=w.addStack();empty.layoutVertically();empty.backgroundColor=colors.card;empty.cornerRadius=12;empty.setPadding(14,14,14,14);txt(empty,'尚無預算項目',17,colors.text,true);empty.addSpacer(6);txt(empty,'開啟 MoneyWidget 新增',13,colors.muted);w.addSpacer();return w}
  for(const [index,i] of view.items.entries()){if(index)w.addSpacer(p.gap);const itemOpts=opts.filter(o=>o.itemId===i.id),row=w.addStack();row.size=new Size(0,p.row);row.backgroundColor=colors.card;row.cornerRadius=p.mode==='dense'?9:13;const inset=p.mode==='dense'?5:9;row.setPadding(inset,inset,inset,inset);row.centerAlignContent();
   const balance='$'+money(i.R);
-  if(p.mode==='roomy'||p.mode==='balanced'){
-   row.layoutVertically();const labels=row.addStack();labels.centerAlignContent();txt(labels,i.name,p.mode==='roomy'?16:13,colors.text,true);labels.addSpacer(4);txt(labels,balance,amountSize(balance,p.mode==='roomy'?21:16),tone(i),true);row.addSpacer(4);progress(row,i,p.inner-inset*2);
+  if(p.mode==='roomy'){
+   row.layoutVertically();row.addSpacer();const labels=row.addStack();labels.centerAlignContent();txt(labels,i.name,p.mode==='roomy'?16:13,colors.text,true);labels.addSpacer(4);txt(labels,balance,amountSize(balance,p.mode==='roomy'?21:16),tone(i),true);row.addSpacer(4);progress(row,i,p.inner-inset*2);
    if(itemOpts.length){row.addSpacer(5);const buttons=row.addStack(),bw=Math.floor((p.inner-2*inset-(itemOpts.length-1)*6)/itemOpts.length);for(const [j,o] of itemOpts.entries()){if(j)buttons.addSpacer(6);button(buttons,o.label,o,bw,p.mode==='roomy'?32:23)}}
    row.addSpacer();
   }else{
-   const detail=row.addStack();detail.layoutVertically();const buttonW=58,used=itemOpts.length*(buttonW+4),dw=p.inner-2*inset-used;detail.size=new Size(Math.max(84,dw),0);const labels=detail.addStack();txt(labels,i.name,11,colors.text,true);labels.addSpacer(2);txt(labels,balance,amountSize(balance,13),tone(i),true);detail.addSpacer(3);progress(detail,i,Math.max(70,dw));for(const o of itemOpts){row.addSpacer(4);button(row,o.label,o,buttonW,Math.max(25,p.row-2*inset))}
+   const detail=row.addStack();detail.layoutVertically();const buttonW=p.mode==='dense'?58:64,used=itemOpts.length*(buttonW+4),dw=p.inner-2*inset-used;detail.size=new Size(Math.max(84,dw),0);const labels=detail.addStack();if(p.mode==='balanced'){labels.layoutVertically();txt(labels,i.name,12,colors.text,true);txt(labels,balance,amountSize(balance,15),tone(i),true)}else{txt(labels,i.name,11,colors.text,true);labels.addSpacer(2);txt(labels,balance,amountSize(balance,13),tone(i),true)}detail.addSpacer(3);progress(detail,i,Math.max(70,dw));for(const o of itemOpts){row.addSpacer(4);button(row,o.label,o,buttonW,Math.max(25,p.row-2*inset))}
   }
  }
  return w

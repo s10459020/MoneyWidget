@@ -1,0 +1,44 @@
+name: R5 bounded synthetic Test product publication
+on:
+  push:
+    branches: [develop]
+    paths: ['.github/workflows/r5-product-test-publication.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 's10459020/MoneyWidget'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify complete coherent R5 Test product
+        working-directory: src/r5-test
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          set -euo pipefail
+          python3 build.py
+          MW_BUILD_OUT=/tmp/mw-r5-rebuild python3 build.py
+          cmp built/MoneyWidget.js /tmp/mw-r5-rebuild/MoneyWidget.js
+          node mw/finance.test.js | tee /tmp/mw-finance.log
+          grep -F '8/8 passed' /tmp/mw-finance.log
+          node mw/native-replacement.test.cjs | tee /tmp/mw-native.log
+          grep -F '6/6 native replacement cases' /tmp/mw-native.log
+          node mw/admission.test.cjs | tee /tmp/mw-admission.log
+          grep -F '11/11 product admission cases' /tmp/mw-admission.log
+  publish:
+    needs: verify
+    if: github.repository == 's10459020/MoneyWidget' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish immutable independently versioned Test only and verify anonymous downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 src/r5-test/stage-release.py --commit "$GITHUB_SHA" --version 1.2.0 --out /tmp/r5-stage
+          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage --tag moneywidget-scriptable-test-v1.2.0

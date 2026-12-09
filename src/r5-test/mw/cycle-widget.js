@@ -3,11 +3,11 @@ const E=require('./cycle-engine');
 const need=(x,m)=>{if(!x)throw Error(m)};
 const money=n=>{const a=String(Math.abs(n)).padStart(3,'0');return(n<0?'-':'')+a.slice(0,-2).replace(/\B(?=(\d{3})+(?!\d))/g,',')+(a.endsWith('00')?'':'.'+a.slice(-2))};
 // IDs bind the displayed operation to this exact build, generation, item revision and action.
-function actionID(snap,entryId,kind,i,a){return ['mw186',entryId,snap.generation,kind,i.id,i.revision,a].join(':')}
+function actionID(snap,entryId,kind,i,a){return ['mw187',entryId,snap.generation,kind,i.id,i.revision,a].join(':')}
 function choices(snap,entryId){if(snap.state.schemaVersion!==3)return [];need(/^[a-f0-9]{64}$/.test(entryId),'MW_ENTRY_ID');const out=[];for(const i of snap.view.items)for(const a of i.shortcuts)out.push({id:actionID(snap,entryId,'debit',i,a.id),label:a.slot===1?'主要扣款':'小額扣款',itemId:i.id,op:{type:'action',itemId:i.id,revision:i.revision,actionId:a.id}});const u=snap.state.undo;if(u){const i=snap.state.items.find(x=>x.id===u.itemId);need(i,'UNDO_STATE');out.push({id:actionID(snap,entryId,'undo',i,u.id),label:'復原',op:{type:'undo',itemId:i.id,revision:i.revision,undoId:u.id}})}return out}
 function currentDay(snap){return snap.date===E.localDate(snap.state.lastTime,snap.state.timeZone)}
 function resolveAction(snap,entryId,action){need(action&&typeof action.id==='string'&&action.id.length<=256&&action.isOn===undefined,'WIDGET_ACTION');need(currentDay(snap),'STALE_FORM_DATE');const selected=choices(snap,entryId).find(c=>c.id===action.id);need(selected,'STALE_WIDGET_ACTION');return selected.op}
-function refreshID(entryId){need(/^[a-f0-9]{64}$/.test(entryId),'MW_ENTRY_ID');return 'mw186:'+entryId+':refresh'}
+function refreshID(entryId){need(/^[a-f0-9]{64}$/.test(entryId),'MW_ENTRY_ID');return 'mw187:'+entryId+':refresh'}
 function isRefresh(entryId,action){return !!action&&action.isOn===undefined&&action.id===refreshID(entryId)}
 function runAction(session,entryId,action){if(isRefresh(entryId,action))return {status:'REFRESHED',snapshot:session.snapshot()};return session.commitResolved(snap=>resolveAction(snap,entryId,action))}
 // Point budgets estimate the large Widget frame from screen size; no native frame measurement.
@@ -15,9 +15,25 @@ function layoutPlan(count,screenWidth=390){need(Number.isInteger(count)&&count>=
 // Asset overview: all net balances divided by configured recurring credits, including future appointments.
 function overviewFill(snapshot){const base=snapshot.state.items.reduce((n,i)=>n+(i.compensation===true?0n:BigInt((i.pendingCycle?.rule??i.rules[0]).amount)),0n);const R=BigInt(snapshot.view.total.R);return base===0n||R<=0n?0:R>=base?1:Number(R)/Number(base)}
 function consumption(i){return i.budget?Math.max(0,Math.min(1,i.budget.shortfall??(i.R<0?1:0))):i.B>0?Math.max(0,Math.min(1,1-i.R/i.B)):i.R<0?1:0}
-const palette=Object.freeze({compensation:'#32658f',accumulate:'#41956a',reset:'#a3977c',ahead:'#d6ad35','ahead-N':'#e27b32','over-supplement':'#cf4141',negative:'#8e2332'});
-function mix(a,b,f){return '#'+[1,3,5].map(k=>Math.round(parseInt(a.slice(k,k+2),16)*(1-f)+parseInt(b.slice(k,k+2),16)*f).toString(16).padStart(2,'0')).join('')}
-function paintStyle(i,dark){const severity={ahead:1,'ahead-N':2,'over-supplement':3,negative:4},actual=i.period?.status,projected=i.budget?.status;const status=i.R<0?'negative':(severity[projected]??0)>(severity[actual]??0)?projected:actual;const warning=['ahead','ahead-N','over-supplement','negative'].includes(status);const tone=palette[warning?status:i.type]??palette.accumulate,base=dark?'#263343':'#edf1f5';const fraction=i.type==='compensation'?i.fill:status==='disabled'?0:consumption(i);return {fraction:Math.max(0,Math.min(1,fraction)),base:mix(base,tone,.12),fill:mix(base,tone,dark?.42:.48),border:warning?mix(tone,dark?'#ffffff':'#000000',dark?.32:.28):null,borderWidth:warning?status==='ahead'?2:status==='ahead-N'?3:4:0}}
+// Opaque, fixed paired swatches. Ratio changes only the occupied width, not the colors.
+// Reference hues: compensation blue, accumulate green, reset warm brown; exactly three warning colors.
+const palette=Object.freeze({
+ compensation:{light:['#e0eaf2','#77a6cb'],dark:['#22384b','#32658f']},
+ accumulate:{light:['#dfeee4','#69b48b'],dark:['#1c382a','#2d704c']},
+ reset:{light:['#eee9df','#bbaa86'],dark:['#393227','#73664d']},
+ ahead:{light:['#f6ebcb','#e2b84a'],dark:['#3e3319','#80651f'],border:'#d6ad35'},
+ 'ahead-N':{light:['#f8e4d3','#eea16a'],dark:['#412a1d','#884b24'],border:'#e27b32'},
+ 'over-supplement':{light:['#f6dcdd','#e98a8a'],dark:['#41292a','#943638'],border:'#cf4141'}
+});
+function paintStyle(i,dark){
+ const severity={ahead:1,'ahead-N':2,'over-supplement':3},actual=i.period?.status,projected=i.budget?.status;
+ // Negative balances share the highest warning hue; there is no fourth warning color.
+ const status=i.R<0?'over-supplement':(severity[projected]??0)>(severity[actual]??0)?projected:actual;
+ const warning=severity[status]??0,swatch=palette[warning?status:i.type]??palette.accumulate,[base,fill]=swatch[dark?'dark':'light'];
+ // Warning threshold zero does not disable the proportion. The separate proportion switch does.
+ const fraction=i.type==='compensation'?i.fill:actual==='disabled'?0:consumption(i);
+ return {fraction:Math.max(0,Math.min(1,fraction)),base,fill,border:warning?swatch.border:null,borderWidth:warning?warning+1:0};
+}
 function actionZones(width,count){need(Number.isInteger(count)&&count>=0&&count<=2,'ACTION_COUNT');const secondary=count===2?Math.min(width-50,Math.max(44,Math.round(width*.20))):0;return {primary:width-secondary,secondary}}
 function makeWidget(snapshot,{ListWidget,Color,Font,Size,Rect,Point,Path,DrawContext,entryId,Device},message='隔離測試 · 直接扣款',options={}){
  const w=new ListWidget(),screen=Device&&typeof Device.screenSize==='function'?Device.screenSize():null,p=layoutPlan(snapshot?snapshot.view.items.length:0,screen?Math.min(screen.width,screen.height):390);

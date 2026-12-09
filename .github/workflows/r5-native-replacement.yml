@@ -1,0 +1,28 @@
+name: R5 MoneyWidget isolated native replacement candidate
+on:
+  push:
+    branches: [feature/r5-native-replacement]
+    paths: ['.github/workflows/r5-native-replacement.yml', 'engineering/r5-native/**']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify fixed independent candidate
+        working-directory: engineering/r5-native
+        run: |
+          set -euo pipefail
+          python3 build.py
+          echo 'ff803942dec35acd6cf24cf0b5e824de7bfa1a28ea2e8ce3df5c5139520cab1e  built/MoneyWidget.js' | sha256sum -c -
+          MW_BUILD_OUT=/tmp/mw-rebuild python3 build.py
+          cmp built/MoneyWidget.js /tmp/mw-rebuild/MoneyWidget.js
+          node mw/native-replacement.test.cjs
+          node mw/finance.test.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MoneyWidget-R5-native-replacement-candidate
+          path: engineering/r5-native/built/MoneyWidget.js
+          if-no-files-found: error
+          retention-days: 14

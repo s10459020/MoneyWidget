@@ -1,5 +1,5 @@
 name: R5 bounded synthetic Test product publication
-# 1.2.4: native startup contract regression and updated full-script doubles.
+# 1.3.0: native startup contract regression and updated full-script doubles.
 on:
   push:
     branches: [develop]
@@ -27,7 +27,7 @@ jobs:
           grep -F '6/6 native replacement cases' /tmp/mw-native.log
           node mw/admission.test.cjs | tee /tmp/mw-admission.log
           grep -F '18/18 product admission cases' /tmp/mw-admission.log
-          node --test mw/gui-startup.test.cjs
+          node --test mw/gui-startup.test.cjs mw/widget-action.test.cjs
   publish:
     needs: verify
     if: github.repository == 's10459020/MoneyWidget' && github.ref == 'refs/heads/develop'
@@ -42,5 +42,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 src/r5-test/stage-release.py --commit "$GITHUB_SHA" --version 1.2.4 --out /tmp/r5-stage
-          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage --tag moneywidget-scriptable-test-v1.2.4
+          python3 src/r5-test/stage-release.py --commit "$GITHUB_SHA" --version 1.3.0 --out /tmp/r5-stage
+          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage --tag moneywidget-scriptable-test-v1.3.0

@@ -5,7 +5,7 @@ import argparse, hashlib, json, os, pathlib, subprocess, urllib.request, urllib.
 P=pathlib.Path
 q=argparse.ArgumentParser();q.add_argument('--repo',required=True);q.add_argument('--commit',required=True);q.add_argument('--dir',required=True,type=P);q.add_argument('--tag',required=True);a=q.parse_args()
 repo=a.repo;sha=a.commit;tag=a.tag;d=a.dir
-allowed={'s10459020/SAM':(1483096369,{'sam-scriptable-test-v0.4.1':('sam','SAM.js','0.4.1'),'installer-component-test-v1.0.1':('installer','Installer.js','1.0.1')}),'s10459020/MoneyWidget':(1481589629,{'moneywidget-scriptable-test-v1.2.4':('moneywidget','MoneyWidget.js','1.2.4')})}
+allowed={'s10459020/SAM':(1483096369,{'sam-scriptable-test-v0.4.1':('sam','SAM.js','0.4.1'),'installer-component-test-v1.0.1':('installer','Installer.js','1.0.1')}),'s10459020/MoneyWidget':(1481589629,{'moneywidget-scriptable-test-v1.3.0':('moneywidget','MoneyWidget.js','1.3.0')})}
 assert os.environ.get('GITHUB_REPOSITORY')==repo and os.environ.get('GITHUB_REF')=='refs/heads/develop' and os.environ.get('GITHUB_SHA')==sha
 assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()==sha
 repoid,tags=allowed[repo];ident,name,ver=tags[tag];api='repos/'+repo
@@ -30,7 +30,7 @@ else:
  assert not rs,'release without tag'
  ref=gh('-X','POST',api+'/git/refs','-f','ref=refs/tags/'+tag,'-f','sha='+sha);assert ref['object']['type']=='commit' and ref['object']['sha']==sha
 if rs:r=rs[0]
-else:r=gh('-X','POST',api+'/releases','-f','tag_name='+tag,'-f','target_commitish='+sha,'-F','draft=true','-F','prerelease=true','-f','name='+ident+' '+ver+' — isolated synthetic Test','-f','body=Local synthetic Test only. Existing data and unknown scripts must not be replaced. Native GUI/Widget and cross-process transaction safety are not yet qualified. No real financial data, Official deployment or Widget debit. Scripts may be in local or iCloud Documents; synthetic ledger stays local. Native cloud synchronization and concurrency are not qualified.')
+else:r=gh('-X','POST',api+'/releases','-f','tag_name='+tag,'-f','target_commitish='+sha,'-F','draft=true','-F','prerelease=true','-f','name='+ident+' '+ver+' — isolated synthetic Test','-f','body=Local synthetic Test only. Existing data and unknown scripts must not be replaced. Native Widget actions are enabled for synthetic acceptance only; native GUI/Widget and cross-process transaction safety are not yet qualified. No real financial data or Official deployment. Scripts may be in local or iCloud Documents; synthetic ledger stays local. Native cloud synchronization and concurrency are not qualified.')
 rid=r['id']
 def check_meta(r,complete=True):
  assert r['tag_name']==tag and r['target_commitish']==sha and r['prerelease'] is True and r['id']==rid

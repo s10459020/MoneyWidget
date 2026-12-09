@@ -19,6 +19,7 @@ jobs:
           python3 build-cycle.py
           MW_BUILD_OUT=/tmp/mw-cycle-rebuild python3 build-cycle.py
           cmp built-cycle/MoneyWidget.js /tmp/mw-cycle-rebuild/MoneyWidget.js
+          node --test mw/cycle-bundle.test.cjs
           python3 build.py
           node mw/finance.test.js
           node mw/native-replacement.test.cjs

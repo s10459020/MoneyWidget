@@ -41,6 +41,7 @@ function edit(id){
  clear();const i=id?item(id):null;if(id&&!i)return home();const c=card();c.append(node('h2',i?'編輯預算':'新增預算'));
  const n=field(c,'項目名稱',i?i.name:''),b=field(c,'目前餘額',i?fmt(i.R):'0'),d=field(c,'扣款金額',i?.shortcuts.find(a=>a.slot===1)?fmt(-i.shortcuts.find(a=>a.slot===1).amount):'0');d.required=true;
  const typeOf=r=>r?.resetBeforeCredit?'reset':'accumulate',type=select(c,'項目類型',[['accumulate','累積式'],['reset','重置式'],['compensation','補償式']],i?.compensation?'compensation':typeOf(i?.rules?.[0]));
+ const appointment=i?.pendingCycle??(i?.rules?.[0]?.startsOn?{date:i.rules[0].startsOn,rule:i.rules[0]}:null);
  const detail=node('div');c.append(detail);let read=null,readOptions=null,future=null,dt=null,scheduled=false,regularDraft=null,optionDraft=null;
  const renderType=()=>{
   if(read&&!scheduled)regularDraft=read();if(readOptions)optionDraft=readOptions();
@@ -49,23 +50,23 @@ function edit(id){
    const sources=snap.state.items.filter(x=>x.rules?.[0]?.compensationId===id).map(x=>x.name),pending=snap.state.items.filter(x=>x.pendingCycle?.rule.compensationId===id&&x.rules?.[0]?.compensationId!==id).map(x=>x.name);
    detail.append(node('p','補償來源：'+(sources.join('、')||'尚未設定'),'hint muted'));if(pending.length)detail.append(node('p','預約來源：'+pending.join('、'),'hint muted'));return
   }
-  const heading=node('div',undefined,'row');heading.append(node('h2','週期入帳'));future=checkbox(heading,'設定預約日期',false);detail.append(heading);const body=node('div');detail.append(body);
+  const heading=node('div',undefined,'row');heading.append(node('h2','週期入帳'));future=checkbox(heading,'設定預約日期',!!appointment);detail.append(heading);const body=node('div');detail.append(body);
   const renderCycle=()=>{
    if(read&&(!scheduled||!i||i.compensation))regularDraft=read();body.replaceChildren();dt=null;scheduled=!!future?.checked;const existing=!!i&&!i.compensation;type.disabled=scheduled&&existing;
    if(scheduled&&!existing){read=cycleFields(body,i?.rules?.[0],type.value,regularDraft);dt=field(body,'週期變更生效日',snap.date,'date')}
    else if(scheduled){
     dt=field(body,'週期變更生效日',i?.pendingCycle?.date??i?.rules?.[0]?.startsOn??snap.date,'date');
     const pt=select(body,'預約類型',[['accumulate','累積式'],['reset','重置式']],i?typeOf(i.pendingCycle?.rule??i.rules?.[0]):type.value),slot=node('div');body.append(slot);
-    const r=i?.pendingCycle?.rule??i?.rules?.[0];let draft=i?.pendingCycle?null:regularDraft;const show=()=>{if(read)draft=read();slot.replaceChildren();read=cycleFields(slot,r,pt.value,draft)};read=null;pt.onchange=show;show()
+    const r=i?.pendingCycle?.rule??i?.rules?.[0];let draft=appointment?null:regularDraft;const show=()=>{if(read)draft=read();slot.replaceChildren();read=cycleFields(slot,r,pt.value,draft)};read=null;pt.onchange=show;show()
    }else read=cycleFields(body,i?.rules?.[0],type.value,regularDraft);
   };
   if(future)future.onchange=renderCycle;renderCycle();
   const o=optionDraft?{enabled:optionDraft.enabled,threshold:optionDraft.threshold}:i?.cycle;readOptions=optionsFields(detail,o);
-  if(i?.pendingCycle||i?.rules?.[0]?.startsOn){detail.append(node('p','已預約：'+(i.pendingCycle?.date??i.rules[0].startsOn)+' · '+ruleText(i.pendingCycle?.rule??i.rules[0]),'hint muted'));detail.append(btn('取消預約週期變更',()=>ask(i.rules?.[0]?.startsOn?'取消首次預約日期並改為正常週期？':'取消尚未生效的週期變更？',()=>message('cancelCycle',{confirmed:true},i.id)),'danger'))}
+  if(appointment){detail.append(node('p','已預約：'+appointment.date+' · '+ruleText(appointment.rule),'hint muted'));detail.append(btn('取消預約週期變更',()=>ask(i.rules?.[0]?.startsOn?'取消首次預約日期並改為正常週期？':'取消尚未生效的週期變更？',()=>message('cancelCycle',{confirmed:true},i.id)),'danger'))}
  };
  type.onchange=renderType;renderType();
  const values=()=>({name:n.value,balance:b.value,debit:d.value,compensation:type.value==='compensation',...(type.value==='compensation'?{}:{rule:read(),options:readOptions(),...(scheduled?{effectiveDate:dt.value}:{})})}),original=JSON.stringify(values());
- const nav=node('nav');add(nav,btn('取消',()=>JSON.stringify(values())!==original?ask('放棄未儲存設定？',home):home()),btn('儲存',()=>{const v=values();if(!d.value.trim()||!Number.isFinite(Number(d.value))||Number(d.value)<0){notice.textContent='扣款金額請輸入 0 或正數';return}if(v.options){const percent=v.options.threshold.trim();if(!percent||!/^\\d+$/.test(percent)||Number(percent)>100){notice.textContent='警示百分比請輸入 0 至 100 的整數';return}}if(scheduled&&v.effectiveDate<=snap.date){notice.textContent='預約日期須在今天之後';return}message(i?'editItem':'addItem',{...v,confirmed:true},id)},'primary'));main.append(c,nav);if(i)main.append(btn('刪除項目',()=>ask('刪除「'+i.name+'」及其預約？',()=>message('deleteItem',{confirmed:true},i.id)),'danger'))
+ const nav=node('nav');add(nav,btn('取消',()=>JSON.stringify(values())!==original?ask('放棄未儲存設定？',home):home()),btn('儲存',()=>{const v=values();if(!d.value.trim()||!Number.isFinite(Number(d.value))||Number(d.value)<0){notice.textContent='扣款金額請輸入 0 或正數';return}if(v.options){const percent=v.options.threshold.trim();if(!percent||!/^\\d+$/.test(percent)||Number(percent)>100){notice.textContent='警示百分比請輸入 0 至 100 的整數';return}}if(appointment&&type.value==='compensation'){notice.textContent='請先取消已儲存的預約，再變更為補償式';return}if(scheduled&&v.effectiveDate<=snap.date){notice.textContent='預約日期須在今天之後';return}message(i?'editItem':'addItem',{...v,confirmed:true},id)},'primary'));main.append(c,nav);if(i)main.append(btn('刪除項目',()=>ask('刪除「'+i.name+'」及其預約？',()=>message('deleteItem',{confirmed:true},i.id)),'danger'))
 }
 home();notice.textContent='';window.mwReady=true;
 </script></body></html>`}

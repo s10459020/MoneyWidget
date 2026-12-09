@@ -29,7 +29,7 @@ function session(data,clock=Date.now){
  return {channel:'test',health(){try{return {healthy:true,compatible:true,empty:data.read().value===null}}catch(e){return {healthy:false,compatible:false,error:e.message}}},
  prepare(){const b=data.read();return output(b.value||data.commit(b,E.create({now:clock(),timeZone:'Asia/Taipei'})))},
  readOnlySnapshot(){return output(read().value)},
- snapshot(){const b=read(),v=b.value,s=v.state,now=clock();need(now>=s.lastTime,'CLOCK_ROLLBACK');if(v.format===2&&s.schemaVersion===3&&E.localDate(now,s.timeZone)===E.localDate(s.lastTime,s.timeZone))return output(v,'UNCHANGED');
+ snapshot(){const b=read(),v=b.value,s=v.state,now=clock();need(now>=s.lastTime,'CLOCK_ROLLBACK');if(v.format===2&&!v.needsSingleCycle&&s.schemaVersion===3&&E.localDate(now,s.timeZone)===E.localDate(s.lastTime,s.timeZone))return output(v,'UNCHANGED');
  const next=s.schemaVersion===2?E.migrate(s,now):E.settle(s,now).state;return output(data.commit(b,next),'SETTLED')},
  commit(g,op){return apply(read(),g,op)},commitResolved(resolve){const b=read();return apply(b,b.value.generation,resolve(output(b.value)))}
  }

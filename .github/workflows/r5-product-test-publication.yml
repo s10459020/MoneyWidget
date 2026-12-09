@@ -1,4 +1,5 @@
 name: R5 bounded synthetic Test product publication
+# 1.2.4: native startup contract regression and updated full-script doubles.
 on:
   push:
     branches: [develop]

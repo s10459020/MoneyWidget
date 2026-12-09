@@ -45,3 +45,11 @@ test('complete built script auto-upgrades legacy on App open, no migration page'
  time(due);let r=await run(widget);assert(walk(r.widget).some(n=>n.text?.includes('刷新帳本')));assert.equal(fs.readFileSync(path.join(root,'state.json'),'utf8'),raw);
  r=await run(app);assert.equal(r.results.length,0);assert(!r.html[0].includes('升級週期預算'));const y=open().readOnlySnapshot();assert.equal(y.state.items[0].R,2300000);assert.equal(y.state.schemaVersion,3);assert.equal(y.state.items[0].rules.length,1);assert.equal(y.state.items[0].shortcuts.length,1);assert.equal(fs.readFileSync(path.join(root,'backup.json'),'utf8'),raw);assert.equal(open(true).health().healthy,false);
 }));
+
+test('built 1.8.1 App and Widget use compensation without dormant persisted fields',()=>fixture(false,async({run,open,time})=>{
+ let r=await run(app,{},[{kind:'addItem',fields:{name:'COMP',balance:'5',debit:'10',compensation:true},generation:1}]);assert.equal(r.results[0].ok,true);let x=open().readOnlySnapshot(),c=x.state.items[0].id;
+ r=await run(app,{},[{kind:'addItem',fields:{...form,name:'SOURCE',balance:'12',rule:{...form.rule,reset:true,compensationId:c}},generation:x.generation}]);assert.equal(r.results[0].ok,true);
+ time(due);r=await run(widget);const refresh=walk(r.widget).find(n=>n.action?.label==='重新整理總覽');r=await run(widget,{widgetAction:{id:refresh.action.id}});x=open().readOnlySnapshot();assert.equal(x.state.items[0].R,1700);assert(!Object.hasOwn(x.state.items[0],'cycle'));assert(!Object.hasOwn(x.state.items[0],'rules'));assert(!Object.hasOwn(x.state.items[0],'B'));
+ const debit=walk(r.widget).find(n=>n.action?.label==='COMP 小額扣款');assert(debit);r=await run(widget,{widgetAction:{id:debit.action.id}});assert.equal(open().readOnlySnapshot().state.items[0].R,1600);
+ const undo=walk(r.widget).find(n=>n.action?.label==='復原最近扣款');await run(widget,{widgetAction:{id:undo.action.id}});assert.equal(open().readOnlySnapshot().state.items[0].R,1700);
+}));

@@ -18,3 +18,17 @@ test('actual 1.6.2 split state with pending cycle, scheduled credit, spend and u
 }));
 test('actual prior format conversion interrupted at native replacement preserves predecessor and pending operations',()=>{for(const mode of ['before','after'])fixture(({files,io,open,x,fault})=>{const raw=files['state.json'];fault(mode);assert.throws(()=>open().snapshot(),/COMMIT_UNKNOWN/);assert.equal(open().health().error,'UNFINISHED_COMMIT');fault(null);assert.equal(N.createData(io).recover(),mode==='before'?'RECOVERED':'ALREADY_COMMITTED');assert.deepEqual(open().readOnlySnapshot().state,x.state);assert.equal(files['backup.json'],raw);assert(!files['candidate.json'])})});
 test('first debit on existing 1.6.2 same-day state converts once and preserves undo',()=>fixture(({files,open,x})=>{const s=open(),before=s.readOnlySnapshot(),i=x.state.items[0];const a=W.choices(before,id).find(q=>q.op.actionId===i.shortcuts[0].id+'.small');assert(a);const r=W.runAction(s,id,{id:a.id}).snapshot;assert.equal(r.state.items[0].R,i.R-11000);assert.equal(r.state.items[0].cycle.S,i.cycle.S+11000);assert.throws(()=>W.runAction(s,id,{id:a.id}));const u=W.choices(r,id).find(q=>q.op.type==='undo');const restored=W.runAction(s,id,{id:u.id}).snapshot;assert.equal(restored.state.items[0].R,i.R);assert.equal(restored.state.items[0].cycle.S,i.cycle.S);assert.equal(JSON.parse(files['state.json']).body.schema,'mw-independent/v2')}));
+
+test('pinned real 1.8.0 compensation ledger upgrades on normal settlement with unchanged relationships and undo',()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'mw180-'));try{
+ for(const n of ['cycle-engine.js','legacy-reader.js','cycle-storage.js','cycle-local-data.js','hash.js'])fs.writeFileSync(path.join(dir,n),cp.execFileSync('git',['show','3a180b7805a78e44d035046e4fea9d8b25cd0b44:src/r5-test/mw/'+n]));
+ const O=require(path.join(dir,'cycle-local-data.js'));let now=start;const files={},io={exists:k=>Object.hasOwn(files,k),read:k=>files[k],write:(k,v)=>files[k]=v,remove:k=>delete files[k],replace(a,b){files[b]=files[a];delete files[a]}};
+ const old=O.session(O.createData(io),()=>now);old.prepare();const commit=(s,op)=>s.commit(s.readOnlySnapshot().generation,op).snapshot;
+ let x=commit(old,{type:'addItem',name:'C',initial:500,shortcuts:[-100],compensation:true}),c=x.state.items[0].id;
+ x=commit(old,{type:'addItem',name:'A',initial:1200,shortcuts:[-100],rule:{...rule,resetBeforeCredit:true,compensationId:c},options:opts});
+ x=commit(old,{type:'scheduleCredit',itemId:c,amount:100,date:'2026-12-20'});
+ const i=x.state.items[0];x=commit(old,{type:'action',itemId:c,revision:i.revision,actionId:i.shortcuts[0].id});
+ const raw=files['state.json'],s=N.session(N.createData(io),()=>now),v=s.readOnlySnapshot();assert.equal(v.state.items[0].R,400);assert.equal(v.state.undo.itemId,c);assert.deepEqual(v.state.items[0].scheduled,x.state.items[0].scheduled);assert.deepEqual(v.state.items[1],x.state.items[1]);assert.equal(files['state.json'],raw);assert(!Object.hasOwn(v.state.items[0],'cycle'));
+ now=due;const y=s.snapshot();assert.equal(y.state.items[0].R,1600);assert.equal(y.state.items[1].R,1000000);assert.equal(y.state.undo,null);assert.equal(files['backup.json'],raw);assert(!Object.hasOwn(JSON.parse(files['state.json']).body.state.items[0],'rules'));assert.equal(s.snapshot().generation,y.generation);
+ }finally{fs.rmSync(dir,{recursive:true,force:true})}
+});

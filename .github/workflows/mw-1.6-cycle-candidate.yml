@@ -1,7 +1,7 @@
 name: MoneyWidget 1.6 cycle model candidate
 on:
   push:
-    branches: [feature/mw-1.6-cycle-model]
+    branches: [feature/mw-1.6-cycle-model, feature/mw-1.6.1-minimal]
 permissions:
   contents: read
 jobs:

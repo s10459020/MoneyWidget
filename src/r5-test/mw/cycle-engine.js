@@ -1,0 +1,102 @@
+'use strict';
+// MoneyWidget R2 M01, deterministic business engine. No IO, UI or platform commits.
+const VERSION='3.0.0', LIMIT=12, MAX_EVENTS=10000, DAY=86400000;
+const fail=(m)=>{throw new Error(m)}, need=(v,m)=>{if(!v)fail(m)};
+const safe=n=>Number.isSafeInteger(n), positive=n=>safe(n)&&n>0;
+const add=(a,b)=>{need(safe(a)&&safe(b),'INTEGER');const c=a+b;need(safe(c),'OVERFLOW');return c};
+const copy=x=>JSON.parse(JSON.stringify(x));
+function parseMoney(value){need(typeof value==='string'&&/^[+-]?\d+(?:\.\d{1,2})?$/.test(value),'MONEY_FORMAT');const negative=value[0]==='-',t=value.replace(/^[+-]/,'').split('.');const cents=Number(t[0]+(t[1]||'').padEnd(2,'0'));need(safe(cents),'OVERFLOW');return negative?-cents:cents;}
+function amount(x,kind='any'){need(safe(x),'MONEY_INTEGER');if(kind==='positive')need(x>0,'CREDIT_AMOUNT');if(kind==='nonzero')need(x!==0,'ZERO_ACTION');return x===0?0:x;}
+function date(y,m,d){need(Number.isInteger(y)&&y>=1&&y<=9999&&Number.isInteger(m)&&m>=1&&m<=12&&Number.isInteger(d)&&d>=1&&d<=31,'DATE');const a=new Date(0);a.setUTCFullYear(y,m-1,d);a.setUTCHours(0,0,0,0);need(a.getUTCFullYear()===y&&a.getUTCMonth()===m-1&&a.getUTCDate()===d,'DATE');return a;}
+function dateText(y,m,d){date(y,m,d);return String(y).padStart(4,'0')+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');}
+function parts(s){need(typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s),'DATE');const a=s.split('-').map(Number);date(...a);return a;}
+// Formatter options and time zone are invariant within a script invocation. Never cache date values.
+const formats=new Map();function tzFormatter(tz){need(typeof tz==='string'&&tz.length>0,'TIMEZONE');if(!formats.has(tz)){const f=new Intl.DateTimeFormat('en-CA',{timeZone:tz,calendar:'iso8601',numberingSystem:'latn',year:'numeric',month:'2-digit',day:'2-digit'});formats.set(tz,f);if(formats.size>4)formats.delete(formats.keys().next().value)}return formats.get(tz)}
+function localDate(ms,tz){need(safe(ms)&&Math.abs(ms)<=8640000000000000,'TIME');const p=Object.fromEntries(tzFormatter(tz).formatToParts(new Date(ms)).map(x=>[x.type,x.value]));return dateText(Number(p.year),Number(p.month),Number(p.day));}
+function create({timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone,now}={}){tzFormatter(timeZone);localDate(now,timeZone);return {schemaVersion:3,timeZone,nextId:1,lastTime:now,items:[],undo:null};}
+function nextId(s,prefix){const n=s.nextId;need(positive(n),'ID_COUNTER');s.nextId=add(n,1);return prefix+n;}
+function item(s,id){const v=s.items.find(x=>x.id===id);need(v,'ITEM_UNKNOWN');return v;}
+function rule(i,id){const v=i.rules.find(x=>x.id===id);need(v,'RULE_UNKNOWN');return v;}
+function name(x){need(typeof x==='string'&&x.trim().length>0,'NAME');return x.trim();}
+function normalizeSlots(a){need(Array.isArray(a)&&a.length>=1&&safe(a[0])&&a[0]<0&&a.length<=2&&Array.from(a).every(x=>x===null||safe(x)&&x<0),'SHORTCUTS_0_2_DEBIT');const v=Array.from(a);while(v.length&&v.at(-1)===null)v.pop();return v;}
+function shortcutSlots(a){const slots=[null,null];for(const x of a)slots[x.slot-1]=x.amount;return normalizeSlots(slots);}
+function shortcuts(s,a){return normalizeSlots(a).flatMap((x,k)=>x===null?[]:[{id:nextId(s,'a'),slot:k+1,amount:x}]);}
+function spec(r){need(r&&['day','week','month','year'].includes(r.unit)&&positive(r.every)&&typeof r.resetBeforeCredit==='boolean','RULE');const p=parts(r.anchor);if(r.unit==='month'||r.unit==='year')need(p[2]<=28,'DAY_1_28');return {unit:r.unit,every:r.every,anchor:r.anchor,amount:amount(r.amount,'positive'),resetBeforeCredit:r.resetBeforeCredit};}
+function occurrence(r,k){need(safe(k)&&k>=0,'OCCURRENCE');const [y,m,d]=parts(r.anchor);const n=k*r.every;need(safe(n),'PERIOD_OVERFLOW');if(r.unit==='month'||r.unit==='year'){const v=(y-1)*12+m-1+n*(r.unit==='year'?12:1);if(!safe(v)||v>=9999*12)return null;return dateText(Math.floor(v/12)+1,v%12+1,d);}const step=n*(r.unit==='week'?7:1);if(!safe(step)||step>3660000)return null;const t=new Date(date(y,m,d).getTime()+step*DAY);if(!Number.isFinite(t.getTime())||t.getUTCFullYear()>9999)return null;return dateText(t.getUTCFullYear(),t.getUTCMonth()+1,t.getUTCDate());}
+function firstAfter(r,cutoff){if(r.anchor>cutoff)return 0;const [y,m,d]=parts(r.anchor),[Y,M,D]=parts(cutoff);let units;if(r.unit==='month')units=(Y-y)*12+M-m;else if(r.unit==='year')units=Y-y;else units=Math.floor((date(Y,M,D)-date(y,m,d))/DAY/(r.unit==='week'?7:1));let k=Math.max(0,Math.floor(units/r.every));let v=occurrence(r,k);while(v!==null&&v<=cutoff){k=add(k,1);v=occurrence(r,k);}return k;}
+function newRule(s,i,r,now,old){const v=spec(r);const rev=old?add(old.revision,1):1;return {...v,id:old?old.id:nextId(s,'r'),revision:rev,effectiveAt:now,nextOccurrence:firstAfter(v,localDate(now,s.timeZone))};}
+function ratio(R,B){amount(R);need(safe(B)&&B>=0,'BASELINE');const raw=B===0?null:R/B;return {R,B,ratio:raw,fill:B===0?(R>0?1:0):Math.max(0,Math.min(1,raw))};}
+function totals(s){let R=0,B=0;for(const i of s.items){R=add(R,i.R);B=add(B,i.B);}return ratio(R,B);}
+
+// Candidate schema 3. Actual available funds and periodic spending are independent.
+const V2=require('./engine');
+const keys=(o,ks)=>o&&typeof o==='object'&&Object.keys(o).sort().join('|')===ks.slice().sort().join('|');
+const days=(a,b)=>(date(...parts(b))-date(...parts(a)))/DAY;
+function options(o){need(o&&typeof o.enabled==='boolean'&&positive(o.threshold)&&o.threshold<=100,'CYCLE_OPTIONS');return {enabled:o.enabled,threshold:o.threshold}}
+function emptyCycle(o){return {...options(o),start:null,end:null,P:0,S:0}}
+function viable(r){need(occurrence(r,r.nextOccurrence)!==null,'NO_FUTURE_CYCLE');return r}
+function validate(s){
+ need(keys(s,['schemaVersion','timeZone','nextId','lastTime','items','undo'])&&s.schemaVersion===3&&positive(s.nextId)&&safe(s.lastTime)&&Array.isArray(s.items)&&s.items.length<=LIMIT,'STATE');
+ const today=localDate(s.lastTime,s.timeZone),seen=new Set();
+ function id(x,p){need(typeof x==='string'&&new RegExp('^'+p+'[1-9]\\d*$').test(x)&&positive(Number(x.slice(1)))&&Number(x.slice(1))<s.nextId&&!seen.has(x),'ID');seen.add(x)}
+ for(const i of s.items){
+ need(keys(i,['id','name','R','B','revision','shortcuts','rules','cycle','scheduled']),'ITEM_SHAPE');id(i.id,'i');name(i.name);amount(i.R);need(safe(i.B)&&i.B>=0&&positive(i.revision)&&Array.isArray(i.shortcuts)&&i.shortcuts.length<=2&&Array.isArray(i.rules)&&i.rules.length===1&&Array.isArray(i.scheduled),'ITEM_STATE');
+ let slot=0;for(const a of i.shortcuts){id(a.id,'a');need(keys(a,['id','slot','amount'])&&safe(a.amount)&&a.amount<0&&Number.isInteger(a.slot)&&a.slot>slot&&a.slot<=2,'DEBIT');slot=a.slot}
+ const r=i.rules[0];id(r.id,'r');spec(r);need(keys(r,['unit','every','anchor','amount','resetBeforeCredit','id','revision','effectiveAt','nextOccurrence'])&&positive(r.revision)&&safe(r.effectiveAt)&&r.effectiveAt<=s.lastTime&&safe(r.nextOccurrence)&&r.nextOccurrence===firstAfter(r,today),'RULE_STATE');
+ const c=i.cycle;need(keys(c,['enabled','threshold','start','end','P','S']),'CYCLE_STATE');options(c);need(safe(c.S)&&c.S>=0,'SPENT');
+ if(c.start===null)need(c.end===null&&c.P===0&&c.S===0,'UNKNOWN_PERIOD');else{parts(c.start);parts(c.end);need(c.start<=today&&today<c.end&&positive(c.P)&&c.P===r.amount&&r.nextOccurrence>0&&c.start===occurrence(r,r.nextOccurrence-1)&&c.end===occurrence(r,r.nextOccurrence),'PERIOD_LINEAGE')}
+ for(const q of i.scheduled){need(keys(q,['id','date','amount']),'ONE_OFF');id(q.id,'q');parts(q.date);need(q.date>today&&positive(q.amount),'ONE_OFF')}
+ }
+ if(s.undo!==null){const u=s.undo;need(keys(u,['amount','id','itemId'])&&positive(u.amount)&&s.items.some(i=>i.id===u.itemId),'UNDO_STATE');id(u.id,'u');const c=item(s,u.itemId).cycle;need(c.start===null||c.S>=u.amount,'UNDO_SPENT')}
+ totals(s);return s;
+}
+function onceCredit(s,i,n){amount(n,'positive');i.R=add(i.R,n);i.B=add(i.B,n);if(s.undo?.itemId===i.id)s.undo=null}
+function settleIn(s,now){
+ need(safe(now)&&now>=s.lastTime,'CLOCK_ROLLBACK');const today=localDate(now,s.timeZone),events=[];
+ const push=x=>{need(events.length<MAX_EVENTS,'CATCHUP_LIMIT');events.push(x)};
+ for(const i of s.items){const r=i.rules[0];let k=r.nextOccurrence;for(;;){const d=occurrence(r,k);if(d===null||d>today)break;push({kind:'cycle',itemId:i.id,date:d,k,amount:r.amount,id:[i.id,r.id,r.revision,k].join('/')});k=add(k,1)}for(const q of i.scheduled)if(q.date<=today)push({kind:'once',itemId:i.id,date:q.date,amount:q.amount,id:q.id})}
+ events.sort((a,b)=>a.date.localeCompare(b.date)||a.itemId.localeCompare(b.itemId)||(a.kind===b.kind?a.id.localeCompare(b.id):a.kind==='cycle'?-1:1));
+ for(const e of events){const i=item(s,e.itemId),r=i.rules[0];if(e.kind==='cycle'){need(r.nextOccurrence===e.k,'CURSOR');i.R=add(r.resetBeforeCredit?0:i.R,e.amount);i.B=Math.max(0,i.R);r.nextOccurrence=add(r.nextOccurrence,1);const end=occurrence(r,r.nextOccurrence);need(end!==null,'NO_FUTURE_CYCLE');i.cycle={...options(i.cycle),start:e.date,end,P:e.amount,S:0};if(s.undo?.itemId===i.id)s.undo=null}else{onceCredit(s,i,e.amount);i.scheduled=i.scheduled.filter(q=>q.id!==e.id)}}
+ s.lastTime=now;return events;
+}
+function settle(state,now){validate(state);const s=copy(state),events=settleIn(s,now);validate(s);return {state:s,events}}
+function apply(state,now,op){
+ validate(state);need(op&&typeof op.type==='string','OP');const s=copy(state),events=settleIn(s,now),today=localDate(now,s.timeZone);let i,resultId=null;
+ switch(op.type){
+ case 'addItem':{need(s.items.length<LIMIT,'ITEM_LIMIT');const R=amount(op.initial??0);i={id:nextId(s,'i'),name:name(op.name),R,B:Math.max(0,R),revision:1,shortcuts:shortcuts(s,op.shortcuts),rules:[],cycle:emptyCycle(op.options),scheduled:[]};i.rules=[viable(newRule(s,i,op.rule,now))];s.items.push(i);resultId=i.id;break}
+ case 'editItem':i=item(s,op.itemId);if(op.name!==undefined)i.name=name(op.name);if(op.balance!==undefined){const b=amount(op.balance);if(b!==i.R){i.R=b;if(s.undo?.itemId===i.id)s.undo=null}}if(op.shortcuts!==undefined){const a=normalizeSlots(op.shortcuts);const old=[...i.shortcuts].map(x=>x.amount);if(i.shortcuts[0]?.slot!==1||JSON.stringify(a)!==JSON.stringify(old)){i.shortcuts=shortcuts(s,a);i.revision=add(i.revision,1)}}break;
+ case 'setCycle':i=item(s,op.itemId);need(op.confirmed===true,'CYCLE_CONFIRM');i.rules=[viable(newRule(s,i,op.rule,now,i.rules[0]))];i.cycle=emptyCycle(op.options??i.cycle);i.revision=add(i.revision,1);if(s.undo?.itemId===i.id)s.undo=null;break;
+ case 'setOptions':i=item(s,op.itemId);i.cycle={...i.cycle,...options(op.options)};break;
+ case 'credit':i=item(s,op.itemId);onceCredit(s,i,op.amount);break;
+ case 'scheduleCredit':i=item(s,op.itemId);parts(op.date);need(op.date>today,'FUTURE_DATE_REQUIRED');resultId=nextId(s,'q');i.scheduled.push({id:resultId,date:op.date,amount:amount(op.amount,'positive')});break;
+ case 'cancelCredit':i=item(s,op.itemId);need(op.confirmed===true&&i.scheduled.some(q=>q.id===op.creditId),'CREDIT_UNKNOWN');i.scheduled=i.scheduled.filter(q=>q.id!==op.creditId);break;
+ case 'action':i=item(s,op.itemId);need(i.revision===op.revision&&i.shortcuts.some(a=>a.slot===1),'STALE_ACTION');{const a=i.shortcuts.find(x=>x.id===op.actionId);need(a,'ACTION_UNKNOWN');i.R=add(i.R,a.amount);if(i.cycle.start!==null)i.cycle.S=add(i.cycle.S,-a.amount);s.undo={id:nextId(s,'u'),itemId:i.id,amount:-a.amount}}break;
+ case 'undo':i=item(s,op.itemId);need(i.revision===op.revision&&s.undo?.itemId===i.id&&s.undo.id===op.undoId,'UNDO_UNAVAILABLE');i.R=add(i.R,s.undo.amount);if(i.cycle.start!==null)i.cycle.S=add(i.cycle.S,-s.undo.amount);s.undo=null;break;
+ case 'deleteItem':i=item(s,op.itemId);need(op.confirmed===true,'DELETE_CONFIRM');s.items=s.items.filter(x=>x.id!==i.id);if(s.undo?.itemId===i.id)s.undo=null;break;
+ case 'reorder':need(Array.isArray(op.ids)&&op.ids.length===s.items.length&&new Set(op.ids).size===op.ids.length,'ORDER');s.items=op.ids.map(id=>item(s,id));break;
+ default:fail('OP_UNKNOWN')
+ }
+ validate(s);return {state:s,events,resultId};
+}
+// User-authorized migration only. Keep source unchanged; require explicit choice of retired rules.
+// Never infer historical spend from remaining balance, or credit today's past events twice.
+function migrate(old,choices,now){
+ V2.validate(old);need(safe(now)&&now>=old.lastTime,'CLOCK_ROLLBACK');need(V2.settle(old,now).events.length===0,'SETTLE_LEGACY_FIRST');
+ need(choices&&Object.keys(choices).sort().join('|')===old.items.map(i=>i.id).sort().join('|'),'MIGRATION_CHOICES');
+ const s=copy(old);s.schemaVersion=3;s.lastTime=now;
+ for(const i of s.items){const c=choices[i.id];need(c&&Array.isArray(c.retire),'MIGRATION_CHOICE');const oldRules=i.rules;const chosen=oldRules.find(r=>r.id===c.keep);need(c.keep===undefined?!!c.rule:!!chosen&&!c.rule,'MIGRATION_CYCLE');need(c.retire.slice().sort().join('|')===oldRules.filter(r=>r!==chosen).map(r=>r.id).sort().join('|'),'EXPLICIT_RETIRE');i.rules=[viable(chosen?chosen:newRule(s,i,c.rule,now))];i.cycle=emptyCycle(c.options);i.scheduled=[]}
+ validate(s);return s;
+}
+function progress(i,today){
+ const c=i.cycle;
+ if(!c.enabled)return {status:'disabled',actual:null,expected:null,lead:null};
+ if(c.start===null)return {status:'awaiting-cycle',actual:null,expected:null,lead:null};
+ if(today>=c.end)return {status:'settlement-required',actual:null,expected:null,lead:null};
+ const n=days(c.start,c.end),d=days(c.start,today)+1;need(n>0&&d>0&&d<=n,'PERIOD_DAY');
+ // Exact integer comparison, not a floating point boundary decision.
+ const P=BigInt(c.P),S=BigInt(c.S),D=BigInt(d),N=BigInt(n),diff=S*N-P*D;
+ const status=S>P?'over-supplement':diff*100n>=BigInt(c.threshold)*P*N?'ahead-N':diff>0n?'ahead':'normal';
+ return {status,actual:c.S/c.P,expected:d/n,lead:c.S/c.P-d/n};
+}
+function view(s,now=s.lastTime){validate(s);need(now>=s.lastTime,'CLOCK_ROLLBACK');const today=localDate(now,s.timeZone);return {items:s.items.map(i=>({id:i.id,name:i.name,revision:i.revision,shortcuts:copy(i.shortcuts),...ratio(i.R,i.B),period:progress(i,today),negative:i.R<0})),total:totals(s),undo:copy(s.undo)}}
+module.exports=Object.freeze({VERSION,MAX_EVENTS,create,parseMoney,localDate,occurrence,settle,apply,view,validate,migrate});

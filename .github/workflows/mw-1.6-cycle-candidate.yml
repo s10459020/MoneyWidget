@@ -1,0 +1,14 @@
+name: MoneyWidget 1.6 cycle model candidate
+on:
+  push:
+    branches: [feature/mw-1.6-cycle-model]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: node src/r5-test/mw/cycle-engine.test.cjs
+      - run: node src/r5-test/mw/finance.test.js

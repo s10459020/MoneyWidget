@@ -33,7 +33,7 @@ function totals(s){let R=0,B=0;for(const i of s.items){R=add(R,i.R);B=add(B,i.B)
 const V2=require('./legacy-reader');
 const keys=(o,ks)=>o&&typeof o==='object'&&Object.keys(o).sort().join('|')===ks.slice().sort().join('|');
 const days=(a,b)=>(date(...parts(b))-date(...parts(a)))/DAY;
-function options(o){need(o&&typeof o.enabled==='boolean'&&positive(o.threshold)&&o.threshold<=100,'CYCLE_OPTIONS');return {enabled:o.enabled,threshold:o.threshold}}
+function options(o){need(o&&typeof o.enabled==='boolean'&&safe(o.threshold)&&o.threshold>=0&&o.threshold<=100,'CYCLE_OPTIONS');return {enabled:o.enabled,threshold:o.threshold}}
 function emptyCycle(o){return {...options(o),start:null,end:null,P:0,S:0}}
 function viable(r){need(occurrence(r,r.nextOccurrence)!==null,'NO_FUTURE_CYCLE');return r}
 function validate(s){
@@ -118,7 +118,7 @@ function progress(i,today){
  const n=days(c.start,c.end),d=days(c.start,today)+1;need(n>0&&d>0&&d<=n,'PERIOD_DAY');
  // Exact integer comparison, not a floating point boundary decision.
  const P=BigInt(c.P),S=BigInt(c.S),D=BigInt(d),N=BigInt(n),diff=S*N-P*D;
- const status=S>P?'over-supplement':diff*100n>=BigInt(c.threshold)*P*N?'ahead-N':diff>0n?'ahead':'normal';
+ const status=c.threshold===0?'warnings-off':S>P?'over-supplement':diff*100n>=BigInt(c.threshold)*P*N?'ahead-N':diff>0n?'ahead':'normal';
  return {status,actual:c.S/c.P,expected:d/n,lead:c.S/c.P-d/n};
 }
 function view(s,now=s.lastTime){validate(s);need(now>=s.lastTime,'CLOCK_ROLLBACK');const today=localDate(now,s.timeZone);return {items:s.items.slice().sort((a,b)=>Number(a.rules[0].resetBeforeCredit)-Number(b.rules[0].resetBeforeCredit)||b.rules[0].amount-a.rules[0].amount||Number(a.id.slice(1))-Number(b.id.slice(1))).map(i=>({id:i.id,name:i.name,revision:i.revision,shortcuts:derivedActions(i),...ratio(i.R,i.B),period:progress(i,today),negative:i.R<0})),total:totals(s),undo:copy(s.undo)}}

@@ -1,6 +1,11 @@
 name: CI
 on:
   push:
+    paths-ignore:
+      - 'src/r5-test/**'
+      - 'engineering/**'
+      - '.github/workflows/r5-product-test-publication.yml'
+      - '.github/workflows/mw-1.6-cycle-candidate.yml'
   pull_request:
 permissions:
   contents: read

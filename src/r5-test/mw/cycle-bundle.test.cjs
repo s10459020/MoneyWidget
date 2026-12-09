@@ -21,11 +21,11 @@ async function fixture(cloud,fn){
  function access(){return A.admit(base)}
  function open(old=false){const a=access(),m=old?O:N;return m.session(m.createData(a.io(m.nativeIO(a.fm,a.root,a.guard))),()=>now)}
  async function run(config,args={},messages=[]){
- const alerts=[],html=[],results=[];let completed=0,widget,closed;
+ const alerts=[],html=[],results=[],copied=[];let completed=0,widget,closed;
  class Alert{addAction(){}addCancelAction(){}async presentAlert(){alerts.push(this.title);return 0}}
  class WebView{async loadHTML(s){html.push(s);new Function(s.split('<script>')[1].split('</script>')[0])}present(full){assert.equal(full,false);return new Promise(r=>closed=r)}async evaluateJavaScript(js){if(js.includes('mwReady'))return true;if(js==='window.mwTakeString()'){if(messages.length)return JSON.stringify(messages.shift());closed();return ''}if(js.startsWith('window.mwResult(')){const raw=js.slice('window.mwResult('.length,js.lastIndexOf(')'));results.push(JSON.parse(raw));return 'OK'}throw Error('UNEXPECTED_JS:'+js)}}
- const env={module:{filename},FileManager,Data,config,args,Date:Clock,Alert,WebView,Timer:{schedule(ms,r,fn){setTimeout(fn,1)}},Script:{complete(){completed++},setWidget(w){widget=w}},ListWidget:Stack,Color:class{constructor(v){this.v=v}},Font:{systemFont:x=>x},Size:class{},Rect:class{},Point:class{},Path:Shape,DrawContext:Draw,Device:{screenSize:()=>({width:390,height:844})}};
- await new ASYNC(...Object.keys(env),code)(...Object.values(env));assert.equal(completed,1);return {alerts,html,results,widget}
+ const env={module:{filename},FileManager,Data,config,args,Date:Clock,Alert,WebView,Pasteboard:{copyString(v){if(args.clipboardFail)throw Error('COPY_FAILED');copied.push(v)}},Timer:{schedule(ms,r,fn){setTimeout(fn,1)}},Script:{complete(){completed++},setWidget(w){widget=w}},ListWidget:Stack,Color:class{constructor(v){this.v=v}},Font:{systemFont:x=>x},Size:class{},Rect:class{},Point:class{},Path:Shape,DrawContext:Draw,Device:{screenSize:()=>({width:390,height:844})}};
+ await new ASYNC(...Object.keys(env),code)(...Object.values(env));assert.equal(completed,1);return {alerts,html,results,widget,copied}
  }
  await fn({access,open,run,time:t=>now=t,lib});
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
@@ -53,3 +53,5 @@ test('built 1.8.1 App and Widget use compensation without dormant persisted fiel
  const debit=walk(r.widget).find(n=>n.action?.label==='COMP 小額扣款');assert(debit);r=await run(widget,{widgetAction:{id:debit.action.id}});assert.equal(open().readOnlySnapshot().state.items[0].R,1600);
  const undo=walk(r.widget).find(n=>n.action?.label==='復原最近扣款');await run(widget,{widgetAction:{id:undo.action.id}});assert.equal(open().readOnlySnapshot().state.items[0].R,1700);
 }));
+
+test('built native clipboard copies exact settings and never writes ledger; failed clipboard is not reported successful',()=>fixture(false,async({run,open,access})=>{let r=await run(app,{},[{kind:'addItem',fields:form,generation:1}]);assert(r.results[0].ok);const x=open().readOnlySnapshot(),root=access().root,read=()=>Object.fromEntries(fs.readdirSync(root).filter(n=>n.endsWith('.json')).map(n=>[n,fs.readFileSync(path.join(root,n),'utf8')])),raw=read(),msg={kind:'copySettings',fields:{},generation:x.generation};r=await run(app,{},[msg]);assert.equal(r.results[0].ok,true);assert.equal(r.copied.length,1);assert.deepEqual(JSON.parse(r.copied[0]).state,x.state);assert.deepEqual(read(),raw);r=await run(app,{clipboardFail:true},[msg]);assert.equal(r.results[0].ok,false);assert.equal(r.copied.length,0);assert.deepEqual(read(),raw)}));

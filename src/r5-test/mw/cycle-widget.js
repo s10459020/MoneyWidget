@@ -21,7 +21,7 @@ function makeWidget(snapshot,{ListWidget,Color,Font,Size,Rect,Point,Path,DrawCon
  const w=new ListWidget(),screen=Device&&typeof Device.screenSize==='function'?Device.screenSize():null,p=layoutPlan(snapshot?snapshot.view.items.length:0,screen?Math.min(screen.width,screen.height):390);
  const dark=Device&&typeof Device.isUsingDarkAppearance==='function'?Device.isUsingDarkAppearance():true;
  const color=(l,d)=>new Color(dark?d:l);
- const colors={bg:color('#f7f8fa','#141c27'),base:color('#edf1f5','#263343'),used:color('#bfd6eb','#3c5872'),ahead:color('#e9d89a','#6d6139'),warn:color('#e7b77c','#9a5a2c'),bad:color('#ecc3c8','#793e49'),text:color('#182b3e','#f4f6fa'),muted:color('#40576b','#c3d4e3'),track:color('#d9e0e8','#34465b'),ring:color('#4c86b6','#8cb7d9'),secondary:color('#d8e2ec','#324559')};
+ const colors={bg:color('#f7f8fa','#141c27'),base:color('#edf1f5','#263343'),text:color('#182b3e','#f4f6fa'),muted:color('#40576b','#c3d4e3'),track:color('#d9e0e8','#34465b'),ring:color('#4c86b6','#8cb7d9'),secondary:color('#d8e2ec','#324559')};
  w.backgroundColor=colors.bg;w.spacing=0;w.setPadding(p.pad,p.pad,p.pad,p.pad);w.refreshAfterDate=new Date(Date.now()+5*60*1000);
  const fonts=new Map();const font=(n,bold=false)=>{const k=n+':'+bold;if(!fonts.has(k))fonts.set(k,bold&&typeof Font.semiboldSystemFont==='function'?Font.semiboldSystemFont(n):Font.systemFont(n));return fonts.get(k)};
  const txt=(s,v,n,c=colors.text,bold=false)=>{const t=s.addText(v);t.font=font(n,bold);t.textColor=c;t.lineLimit=1;t.minimumScaleFactor=.55;return t};
@@ -38,9 +38,9 @@ function makeWidget(snapshot,{ListWidget,Color,Font,Size,Rect,Point,Path,DrawCon
  for(const [ri,tiles] of p.tiles.entries()){if(ri)w.addSpacer(p.gap);const row=w.addStack();row.spacing=0;row.size=new Size(0,p.row);
  for(const [ci,g] of tiles.entries()){if(ci)row.addSpacer(p.gap);const i=view.items[g.index],itemOpts=opts.filter(o=>o.itemId===i.id&&o.op.type==='action'),zone=actionZones(g.width,itemOpts.length);
  const tile=row.addStack();tile.size=new Size(g.width,g.height);tile.spacing=0;tile.cornerRadius=p.rows>=5?6:10;paintFill(tile,i,g.width,g.height);tile.setPadding(0,0,0,0);
- const primary=tile.addStack();primary.size=new Size(zone.primary,g.height);primary.layoutVertically();primary.spacing=0;primary.setPadding(3,6,3,4);primary.addSpacer();const balance='$'+money(i.R);txt(primary,i.shortcuts.some(a=>a.slot===1)?i.name:i.name+' · 未設定扣款',p.rows>=5?10:p.rows>=3?12:15,colors.muted);txt(primary,balance,amountSize(balance,p.rows>=5?15:p.rows>=3?19:28,zone.primary),colors.text,true);primary.addSpacer();
+ const primary=tile.addStack();primary.size=new Size(zone.primary,g.height);primary.layoutVertically();primary.spacing=0;primary.setPadding(3,6,3,4);primary.addSpacer();const balance='$'+money(i.R);txt(primary,i.shortcuts.some(a=>a.slot===1)?i.name:i.name+' · 未設定扣款',p.rows>=5?10:p.rows>=3?12:15,colors.text);txt(primary,balance,amountSize(balance,p.rows>=5?15:p.rows>=3?19:28,zone.primary),colors.text,true);primary.addSpacer();
  if(itemOpts[0])primary.setAction(i.name+' 主要扣款',{id:itemOpts[0].id});
- if(zone.secondary){const second=tile.addStack();second.size=new Size(zone.secondary,g.height);second.layoutVertically();second.spacing=0;second.setPadding(0,0,4,5);second.addSpacer();const corner=second.addStack();corner.addSpacer();txt(corner,'●',9,colors.muted);second.setAction(i.name+' 小額扣款',{id:itemOpts[1].id})}
+ if(zone.secondary){const second=tile.addStack();second.size=new Size(zone.secondary,g.height);second.layoutVertically();second.spacing=0;second.setPadding(0,0,4,5);second.addSpacer();const corner=second.addStack();corner.addSpacer();txt(corner,'●',9,colors.text);second.setAction(i.name+' 小額扣款',{id:itemOpts[1].id})}
  }}
  return w
 }

@@ -32,3 +32,16 @@ test('pinned real 1.8.0 compensation ledger upgrades on normal settlement with u
  now=due;const y=s.snapshot();assert.equal(y.state.items[0].R,1600);assert.equal(y.state.items[1].R,1000000);assert.equal(y.state.undo,null);assert.equal(files['backup.json'],raw);assert(!Object.hasOwn(JSON.parse(files['state.json']).body.state.items[0],'rules'));assert.equal(s.snapshot().generation,y.generation);
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+test('pinned real 1.8.1 legacy compensation: initialize hidden ceiling before first debit; keep it across reopen; next compensation recalculates',()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'mw181-'));try{
+ for(const n of ['cycle-engine.js','legacy-reader.js','cycle-storage.js','cycle-local-data.js','hash.js'])fs.writeFileSync(path.join(dir,n),cp.execFileSync('git',['show','85261e55fff5f30654fbb510b3f8212d1887b49c:src/r5-test/mw/'+n]));
+ const O=require(path.join(dir,'cycle-local-data.js'));let now=start;const files={},io={exists:k=>Object.hasOwn(files,k),read:k=>files[k],write:(k,v)=>files[k]=v,remove:k=>delete files[k],replace(a,b){files[b]=files[a];delete files[a]}};
+ const old=O.session(O.createData(io),()=>now);old.prepare();const commit=(s,op)=>s.commit(s.readOnlySnapshot().generation,op).snapshot;
+ let x=commit(old,{type:'addItem',name:'C',initial:600000,shortcuts:[-200000],compensation:true}),c=x.state.items[0].id;assert(!Object.hasOwn(x.state.items[0],'growthLimit'));
+ x=commit(old,{type:'addItem',name:'A',initial:50000,shortcuts:[-100],rule:{...rule,resetBeforeCredit:true,compensationId:c},options:opts});
+ const raw=files['state.json'],open=()=>N.session(N.createData(io),()=>now);let s=open(),v=s.readOnlySnapshot();assert.equal(v.state.items[0].growthLimit,1000000);assert.equal(files['state.json'],raw);
+ let a=W.choices(v,id).find(q=>q.itemId===c&&q.op.actionId===v.state.items[0].shortcuts[0].id);v=W.runAction(s,id,{id:a.id}).snapshot;assert.equal(v.state.items[0].R,400000);assert.equal(v.state.items[0].growthLimit,1000000);assert.equal(files['backup.json'],raw);assert.equal(open().readOnlySnapshot().state.items[0].growthLimit,1000000);
+ now=due;s=open();v=s.snapshot();assert.equal(v.state.items[0].R,450000);assert.equal(v.state.items[0].growthLimit,500000);assert.equal(v.view.items[0].fill,.9);assert.equal(s.snapshot().generation,v.generation);
+ }finally{fs.rmSync(dir,{recursive:true,force:true})}
+});

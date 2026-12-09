@@ -1,0 +1,10 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),G=require('./gui');
+const snapshot={generation:1,state:{items:[],undo:null},view:{total:{R:0}}};
+const session={channel:'test',snapshot:()=>snapshot,commit(){throw Error('UNEXPECTED_WRITE')}};
+function harness({ready=true,post=true,closeEarly=false}={}){let finish,reads=0;const calls=[];const w={loadHTML(html){calls.push('load');assert.ok(html.includes('正在載入測試帳本'));assert.ok(html.includes('window.mwReady=true'));return Promise.resolve()},present(full){calls.push('present:'+full);return new Promise(r=>{finish=r;if(closeEarly)r()})},evaluateJavaScript(js){if(js.includes('mwReady')){calls.push('ready');return Promise.resolve(++reads===1?ready:post)}calls.push('poll');finish();return Promise.resolve('')}};const wait=ms=>{calls.push('wait:'+ms);return ms===4000?new Promise(()=>{}):Promise.resolve()};return {calls,w,wait}}
+test('native preflight, non-fullscreen presentation, first render before event polling',async()=>{const h=harness();await G.manage(session,()=>h.w,h.wait);const c=h.calls.filter(x=>x!=='wait:4000');assert.deepEqual(c,['load','ready','present:false','wait:300','ready','poll','wait:150'])});
+test('failed preflight never presents a blank page',async()=>{const h=harness({ready:false});await assert.rejects(G.manage(session,()=>h.w,h.wait),/GUI_PAGE_NOT_READY/);assert.ok(!h.calls.some(x=>x.startsWith('present:')));assert.ok(!h.calls.includes('poll'))});
+test('failed first render does not poll or commit',async()=>{const h=harness({post:false});await assert.rejects(G.manage(session,()=>h.w,h.wait),/GUI_FIRST_RENDER_NOT_READY/);assert.ok(!h.calls.includes('poll'))});
+test('closing during startup prevents event polling',async()=>{const h=harness({closeEarly:true});await G.manage(session,()=>h.w,h.wait);assert.ok(!h.calls.includes('poll'));});
+test('HTML provides visible loading state and parses executable script',()=>{const html=G.page(snapshot,'test');assert.match(html,/正在初始化 MoneyWidget/);new Function(html.split('<script>')[1].split('</script>')[0]);});

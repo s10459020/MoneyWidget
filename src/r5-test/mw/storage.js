@@ -18,10 +18,12 @@ function decode(x,ch){const b=unseal(x);need(keys(b,['schema','schemaVersion','a
 function journal(from,next){return seal({schema:'mw-transaction/v2',from:from?from.x.sha256:null,next:next.x})}
 function readJournal(x,ch){const b=unseal(x);need(keys(b,['schema','from','next'])&&b.schema==='mw-transaction/v2'&&(b.from===null||hex(b.from)),'TRANSACTION');const next=decode(b.next,ch);need(next.b.previous===b.from&&(b.from===null)===(next.b.generation===1),'TRANSACTION_LINEAGE');return {from:b.from,next}}
 function compatible(version,range){return version===SCHEMA&&!!range&&pos(range.readMin)&&pos(range.readMax)&&pos(range.write)&&range.readMin===SCHEMA&&range.readMax===SCHEMA&&range.write===SCHEMA}
-function store(io,{channel,assertLock,compat={readMin:2,readMax:2,write:2}}){need(chan(channel),'CHANNEL');const lock=()=>{need(typeof assertLock==='function','LOCK_REQUIRED');assertLock()};const known=Object.values(FILE);let busy=false;
+function store(io,{channel,assertLock,compat={readMin:2,readMax:2,write:2},memoizeDecoded=false}){need(chan(channel),'CHANNEL');const lock=()=>{need(typeof assertLock==='function','LOCK_REQUIRED');assertLock()};const known=Object.values(FILE);let busy=false;
  function list(){const a=io.list();need(Array.isArray(a)&&a.every(x=>known.includes(x)),'UNKNOWN_DATA');return a}
  const exists=n=>io.exists(n);function parse(n){return JSON.parse(io.read(n))}
- function get(n){return decode(parse(n),channel)}
+ // Only opt in for the detached in-memory transaction map. Always reread exact bytes.
+ const decoded=new Map();
+ function get(n){if(!memoizeDecoded)return decode(parse(n),channel);const raw=io.read(n);if(decoded.has(raw))return clone(decoded.get(raw));const v=decode(JSON.parse(raw),channel);decoded.set(raw,clone(v));if(decoded.size>3)decoded.delete(decoded.keys().next().value);return v}
  function inspect(){list();if(exists(FILE.pending))throw Error('RECOVERY_REQUIRED');if(!exists(FILE.state)){need(!exists(FILE.backup),'MISSING_STATE');return null}const c=get(FILE.state);need(compatible(c.b.schemaVersion,compat),'DATA_COMPAT');if(c.b.generation===1){need(!exists(FILE.backup),'UNEXPECTED_BACKUP')}else{need(exists(FILE.backup),'MISSING_BACKUP');const b=get(FILE.backup);need(b.x.sha256===c.b.previous&&b.b.generation===c.b.generation-1,'BACKUP_LINEAGE')}return c}
  function write(n,x){lock();io.write(n,canonical(x));lock();need(canonical(parse(n))===canonical(x),'WRITE_READBACK')}
  function remove(n){lock();io.remove(n);lock();need(!exists(n),'CLEANUP')}

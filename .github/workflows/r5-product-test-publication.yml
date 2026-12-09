@@ -1,5 +1,5 @@
 name: R5 bounded synthetic Test product publication
-# 1.5.2: exact-byte lineage reuse and per-render image reuse; no weakened transaction guards.
+# 1.5.3: detached snapshot digest reuse, touch targets and safe refresh retry.
 on:
   push:
     branches: [develop]
@@ -42,5 +42,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 src/r5-test/stage-release.py --commit "$GITHUB_SHA" --version 1.5.2 --out /tmp/r5-stage
-          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage --tag moneywidget-scriptable-test-v1.5.2
+          python3 src/r5-test/stage-release.py --commit "$GITHUB_SHA" --version 1.5.3 --out /tmp/r5-stage
+          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage --tag moneywidget-scriptable-test-v1.5.3

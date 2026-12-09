@@ -81,7 +81,7 @@ function apply(state,now,op){
 // User-authorized migration only. Keep source unchanged; require explicit choice of retired rules.
 // Never infer historical spend from remaining balance, or credit today's past events twice.
 function migrate(old,choices,now){
- V2.validate(old);need(safe(now)&&now>=old.lastTime,'CLOCK_ROLLBACK');need(V2.settle(old,now).events.length===0,'SETTLE_LEGACY_FIRST');
+ V2.validate(old);need(safe(now)&&now>=old.lastTime,'CLOCK_ROLLBACK');old=V2.settle(old,now).state;
  need(choices&&Object.keys(choices).sort().join('|')===old.items.map(i=>i.id).sort().join('|'),'MIGRATION_CHOICES');
  const s=copy(old);s.schemaVersion=3;s.lastTime=now;
  for(const i of s.items){const c=choices[i.id];need(c&&Array.isArray(c.retire),'MIGRATION_CHOICE');const oldRules=i.rules;const chosen=oldRules.find(r=>r.id===c.keep);need(c.keep===undefined?!!c.rule:!!chosen&&!c.rule,'MIGRATION_CYCLE');need(c.retire.slice().sort().join('|')===oldRules.filter(r=>r!==chosen).map(r=>r.id).sort().join('|'),'EXPLICIT_RETIRE');i.rules=[viable(chosen?chosen:newRule(s,i,c.rule,now))];i.cycle=emptyCycle(c.options);i.scheduled=[]}

@@ -1,5 +1,5 @@
 name: R5 bounded synthetic Test product publication
-# 1.5.5: minimal management UI, Widget owns debit and undo.
+# 1.6.0: verified cycle candidate, explicit migration, synthetic Test only.
 on:
   push:
     branches: [develop]
@@ -18,6 +18,12 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           set -euo pipefail
+          node mw/cycle-engine.test.cjs
+          node --test mw/cycle-integration.test.cjs
+          python3 build-cycle.py
+          MW_BUILD_OUT=/tmp/mw-cycle-rebuild python3 build-cycle.py
+          cmp built-cycle/MoneyWidget.js /tmp/mw-cycle-rebuild/MoneyWidget.js
+          node --test mw/cycle-bundle.test.cjs
           python3 build.py
           MW_BUILD_OUT=/tmp/mw-r5-rebuild python3 build.py
           cmp built/MoneyWidget.js /tmp/mw-r5-rebuild/MoneyWidget.js
@@ -42,5 +48,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 src/r5-test/stage-release.py --commit "$GITHUB_SHA" --version 1.5.5 --out /tmp/r5-stage
-          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage --tag moneywidget-scriptable-test-v1.5.5
+          python3 src/r5-test/stage-release.py --commit "$GITHUB_SHA" --version 1.6.0 --out /tmp/r5-stage
+          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage --tag moneywidget-scriptable-test-v1.6.0

@@ -20,13 +20,13 @@ function decode(x,ch){const b=unseal(x);need(keys(b,['schema','schemaVersion','a
  if(b.schema==='mw-independent/v2'){
  need(keys(b,['schema','appId','channel','generation','previous','state','receipt'])&&pos(b.generation)&&(b.generation===1?b.previous===null:hex(b.previous)),'LINEAGE');
  const r=b.receipt;if(r!==null)need(keys(r,['base','request'])&&r.base===b.generation-1&&pos(r.base)&&hex(r.request),'RECEIPT');
- return {format:2,state:E.validate(b.state),generation:b.generation,previous:b.previous,sha:x.sha256,receipt:r}
+ return {format:2,state:E.normalize(b.state),generation:b.generation,previous:b.previous,sha:x.sha256,receipt:r}
  }
  need(b.schema==='mw-independent/v1'&&keys(b,['schema','appId','channel','files']),'DATA_SCHEMA');const f=b.files;
  need(f&&typeof f==='object'&&!Array.isArray(f)&&Object.keys(f).every(k=>['state.json','backup.json'].includes(k))&&typeof f['state.json']==='string','FILES');
  const c=decode(JSON.parse(f['state.json']),'test');if(c.b.generation===1)need(!Object.hasOwn(f,'backup.json'),'UNEXPECTED_BACKUP');else{need(typeof f['backup.json']==='string','MISSING_BACKUP');const p=decode(JSON.parse(f['backup.json']),'test');need(p.b.generation===c.b.generation-1&&p.x.sha256===c.b.previous,'BACKUP_LINEAGE')}
  return {format:1,state:c.state,generation:c.b.generation,previous:c.b.previous,sha:c.x.sha256,receipt:c.b.receipt}
  }
- function pack(state,base=null,receipt=null){const s=clone(state);for(const i of s.items)i.shortcuts=i.shortcuts.filter(a=>a.slot===1);E.validate(s);return canonical(seal({schema:'mw-independent/v2',appId:APP,channel:'test',generation:base?base.generation+1:1,previous:base?base.sha:null,state:s,receipt}))}
+ function pack(state,base=null,receipt=null){const s=E.normalize(state);return canonical(seal({schema:'mw-independent/v2',appId:APP,channel:'test',generation:base?base.generation+1:1,previous:base?base.sha:null,state:s,receipt}))}
  module.exports={read,pack,canonical,digest};
  

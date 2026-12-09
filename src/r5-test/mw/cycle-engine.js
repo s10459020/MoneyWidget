@@ -21,13 +21,13 @@ function normalizeSlots(a){need(Array.isArray(a)&&a.length===1&&safe(a[0])&&a[0]
 function shortcutSlots(a){return a.filter(x=>x.slot===1).map(x=>x.amount)}
 function shortcuts(s,a){return normalizeSlots(a).map(x=>({id:nextId(s,'a'),slot:1,amount:x}))}
 function derivedActions(i){const a=i.shortcuts.find(x=>x.slot===1);if(!a)return [];const n=-a.amount,small=Math.max(1,Math.floor(n/10)+(n%10>=5?1:0));return [copy(a),{id:a.id+'.small',slot:2,amount:-small}]}
-function trimShortcuts(s){for(const i of s.items)i.shortcuts=i.shortcuts.filter(x=>x.slot===1);return s}
+function compact(s){for(const i of s.items){i.shortcuts=i.shortcuts.filter(x=>x.slot===1);if(isComp(i)){delete i.rules;delete i.cycle;delete i.B}}return s}
 function spec(r){need(r&&['day','week','month','year'].includes(r.unit)&&positive(r.every)&&typeof r.resetBeforeCredit==='boolean','RULE');const p=parts(r.anchor);if(r.unit==='month'||r.unit==='year')need(p[2]<=28,'DAY_1_28');return {unit:r.unit,every:r.every,anchor:r.anchor,amount:(need(safe(r.amount)&&r.amount>=0,'CREDIT_AMOUNT'),r.amount),resetBeforeCredit:r.resetBeforeCredit,...(r.compensationId!==undefined?(need(r.resetBeforeCredit&&typeof r.compensationId==='string'&&/^i[1-9]\d*$/.test(r.compensationId),'COMPENSATION_TARGET'),{compensationId:r.compensationId}):{})};}
 function occurrence(r,k){need(safe(k)&&k>=0,'OCCURRENCE');const [y,m,d]=parts(r.anchor);const n=k*r.every;need(safe(n),'PERIOD_OVERFLOW');if(r.unit==='month'||r.unit==='year'){const v=(y-1)*12+m-1+n*(r.unit==='year'?12:1);if(!safe(v)||v>=9999*12)return null;return dateText(Math.floor(v/12)+1,v%12+1,d);}const step=n*(r.unit==='week'?7:1);if(!safe(step)||step>3660000)return null;const t=new Date(date(y,m,d).getTime()+step*DAY);if(!Number.isFinite(t.getTime())||t.getUTCFullYear()>9999)return null;return dateText(t.getUTCFullYear(),t.getUTCMonth()+1,t.getUTCDate());}
 function firstAfter(r,cutoff){if(r.anchor>cutoff)return 0;const [y,m,d]=parts(r.anchor),[Y,M,D]=parts(cutoff);let units;if(r.unit==='month')units=(Y-y)*12+M-m;else if(r.unit==='year')units=Y-y;else units=Math.floor((date(Y,M,D)-date(y,m,d))/DAY/(r.unit==='week'?7:1));let k=Math.max(0,Math.floor(units/r.every));let v=occurrence(r,k);while(v!==null&&v<=cutoff){k=add(k,1);v=occurrence(r,k);}return k;}
 function newRule(s,i,r,now,old){const v=spec(r);const rev=old?add(old.revision,1):1;return {...v,id:old?old.id:nextId(s,'r'),revision:rev,effectiveAt:now,nextOccurrence:firstAfter(v,localDate(now,s.timeZone))};}
 function ratio(R,B){amount(R);need(safe(B)&&B>=0,'BASELINE');const raw=B===0?null:R/B;return {R,B,ratio:raw,fill:B===0?(R>0?1:0):Math.max(0,Math.min(1,raw))};}
-function totals(s){let R=0,B=0;for(const i of s.items){R=add(R,i.R);B=add(B,i.B);}return ratio(R,B);}
+function totals(s){let R=0,B=0;for(const i of s.items){R=add(R,i.R);B=add(B,i.B??0);}return ratio(R,B);}
 
 // Candidate schema 3. Actual available funds and periodic spending are independent.
 const V2=require('./legacy-reader');
@@ -37,32 +37,35 @@ function options(o){need(o&&typeof o.enabled==='boolean'&&safe(o.threshold)&&o.t
 function emptyCycle(o){return {...options(o),start:null,end:null,P:0,S:0}}
 function viable(r){need(occurrence(r,r.nextOccurrence)!==null,'NO_FUTURE_CYCLE');return r}
 function isComp(i){return i.compensation===true}
-function referenced(s,id){return s.items.some(i=>i.rules[0]?.compensationId===id||i.pendingCycle?.rule.compensationId===id)}
+function referenced(s,id){return s.items.some(i=>i.rules?.[0]?.compensationId===id||i.pendingCycle?.rule.compensationId===id)}
 function checkTarget(s,r){if(r?.compensationId!==undefined)need(s.items.some(i=>i.id===r.compensationId&&isComp(i)),'COMPENSATION_TARGET')}
 function validate(s){
  need(keys(s,['schemaVersion','timeZone','nextId','lastTime','items','undo'])&&s.schemaVersion===3&&positive(s.nextId)&&safe(s.lastTime)&&Array.isArray(s.items)&&s.items.length<=LIMIT,'STATE');
  const today=localDate(s.lastTime,s.timeZone),seen=new Set();
  function id(x,p){need(typeof x==='string'&&new RegExp('^'+p+'[1-9]\\d*$').test(x)&&positive(Number(x.slice(1)))&&Number(x.slice(1))<s.nextId&&!seen.has(x),'ID');seen.add(x)}
  for(const i of s.items){
- need(keys(i,['id','name','R','B','revision','shortcuts','rules','cycle','scheduled',...(isComp(i)?['compensation']:[]),...(i.pendingCycle!==undefined?['pendingCycle']:[])]),'ITEM_SHAPE');id(i.id,'i');name(i.name);amount(i.R);need(safe(i.B)&&i.B>=0&&positive(i.revision)&&Array.isArray(i.shortcuts)&&i.shortcuts.length<=2&&Array.isArray(i.rules)&&i.rules.length===(isComp(i)?0:1)&&Array.isArray(i.scheduled),'ITEM_STATE');
+ const common=['id','name','R','revision','shortcuts','scheduled'],oldComp=isComp(i)&&Object.hasOwn(i,'cycle');
+ need(keys(i,[...common,...(isComp(i)?['compensation',...(oldComp?['B','rules','cycle']:[])]:['B','rules','cycle',...(i.pendingCycle!==undefined?['pendingCycle']:[])])]),'ITEM_SHAPE');
+ id(i.id,'i');name(i.name);amount(i.R);need(positive(i.revision)&&Array.isArray(i.shortcuts)&&i.shortcuts.length<=2&&Array.isArray(i.scheduled),'ITEM_STATE');
+ if(!isComp(i)||oldComp)need(safe(i.B)&&i.B>=0&&Array.isArray(i.rules)&&i.rules.length===(isComp(i)?0:1),'ITEM_STATE');
  let slot=0;for(const a of i.shortcuts){id(a.id,'a');need(keys(a,['id','slot','amount'])&&safe(a.amount)&&a.amount<0&&Number.isInteger(a.slot)&&a.slot>slot&&a.slot<=2,'DEBIT');slot=a.slot}
- const r=i.rules[0];if(r){id(r.id,'r');spec(r);checkTarget(s,r);need(keys(r,['unit','every','anchor','amount','resetBeforeCredit','id','revision','effectiveAt','nextOccurrence',...(r.compensationId!==undefined?['compensationId']:[])])&&positive(r.revision)&&safe(r.effectiveAt)&&r.effectiveAt<=s.lastTime&&safe(r.nextOccurrence)&&r.nextOccurrence===firstAfter(r,today),'RULE_STATE')}else need(!i.pendingCycle,'COMPENSATION_CYCLE');
+ const r=i.rules?.[0];if(r){id(r.id,'r');spec(r);checkTarget(s,r);need(keys(r,['unit','every','anchor','amount','resetBeforeCredit','id','revision','effectiveAt','nextOccurrence',...(r.compensationId!==undefined?['compensationId']:[])])&&positive(r.revision)&&safe(r.effectiveAt)&&r.effectiveAt<=s.lastTime&&safe(r.nextOccurrence)&&r.nextOccurrence===firstAfter(r,today),'RULE_STATE')}else need(!i.pendingCycle,'COMPENSATION_CYCLE');
  if(i.pendingCycle!==undefined){const p=i.pendingCycle;need(keys(p,['date','rule'])&&p.date>today,'PENDING_CYCLE');parts(p.date);spec(p.rule);checkTarget(s,p.rule);need(keys(p.rule,['unit','every','anchor','amount','resetBeforeCredit',...(p.rule.compensationId!==undefined?['compensationId']:[])])&&occurrence(p.rule,firstAfter(p.rule,p.date))!==null,'NO_FUTURE_CYCLE')}
- const c=i.cycle;need(keys(c,['enabled','threshold','start','end','P','S']),'CYCLE_STATE');options(c);if(isComp(i))need(!c.enabled&&c.threshold===0&&c.start===null,'COMPENSATION_CYCLE');need(safe(c.S)&&c.S>=0,'SPENT');
- if(c.start===null)need(c.end===null&&c.P===0&&c.S===0,'UNKNOWN_PERIOD');else{parts(c.start);parts(c.end);need(c.start<=today&&today<c.end&&safe(c.P)&&c.P>=0&&c.start<c.end&&c.end===occurrence(r,r.nextOccurrence),'PERIOD_LINEAGE')}
+ const c=i.cycle;if(!isComp(i)||oldComp){need(keys(c,['enabled','threshold','start','end','P','S']),'CYCLE_STATE');options(c);if(isComp(i))need(!c.enabled&&c.threshold===0&&c.start===null,'COMPENSATION_CYCLE');need(safe(c.S)&&c.S>=0,'SPENT');
+ if(c.start===null)need(c.end===null&&c.P===0&&c.S===0,'UNKNOWN_PERIOD');else{parts(c.start);parts(c.end);need(c.start<=today&&today<c.end&&safe(c.P)&&c.P>=0&&c.start<c.end&&c.end===occurrence(r,r.nextOccurrence),'PERIOD_LINEAGE')}}
  for(const q of i.scheduled){need(keys(q,['id','date','amount']),'ONE_OFF');id(q.id,'q');parts(q.date);need(q.date>today&&positive(q.amount),'ONE_OFF')}
  }
- if(s.undo!==null){const u=s.undo;need(keys(u,['amount','id','itemId'])&&positive(u.amount)&&s.items.some(i=>i.id===u.itemId),'UNDO_STATE');id(u.id,'u');const c=item(s,u.itemId).cycle;need(c.start===null||c.S>=u.amount,'UNDO_SPENT')}
+ if(s.undo!==null){const u=s.undo;need(keys(u,['amount','id','itemId'])&&positive(u.amount)&&s.items.some(i=>i.id===u.itemId),'UNDO_STATE');id(u.id,'u');const c=item(s,u.itemId).cycle;need(!c||c.start===null||c.S>=u.amount,'UNDO_SPENT')}
  totals(s);return s;
 }
-function onceCredit(s,i,n){amount(n,'positive');i.R=add(i.R,n);i.B=add(i.B,n);if(s.undo?.itemId===i.id)s.undo=null}
+function onceCredit(s,i,n){amount(n,'positive');i.R=add(i.R,n);if(!isComp(i))i.B=add(i.B,n);if(s.undo?.itemId===i.id)s.undo=null}
 
 // A change is a setting event, never a credit. The next actual credit alone resets S.
 function activate(s,i,r,now,effective,includeDay=false){
  const old=i.rules[0],v=viable(newRule(s,i,r,now,old));v.nextOccurrence=firstAfter(v,effective);
  if(includeDay&&v.nextOccurrence>0&&occurrence(v,v.nextOccurrence-1)===effective)v.nextOccurrence--;
  viable(v);i.rules=[v];delete i.pendingCycle;
- if(i.cycle.start!==null)i.cycle.end=occurrence(v,v.nextOccurrence);
+ if(i.cycle&&i.cycle.start!==null)i.cycle.end=occurrence(v,v.nextOccurrence);
  i.revision=add(i.revision,1);
 }
 function setCycle(s,i,r,when,now,today){
@@ -77,10 +80,10 @@ function settleIn(s,now){
  const cmp=(a,b)=>a.date.localeCompare(b.date)||order[a.kind]-order[b.kind]||a.itemId.localeCompare(b.itemId)||a.id.localeCompare(b.id);
  for(;;){
  let next=null;const offer=x=>{if(x.date!==null&&x.date<=today&&(!next||cmp(x,next)<0))next=x};
- for(const i of s.items){const r=i.rules[0];if(r)offer({kind:'cycle',itemId:i.id,date:occurrence(r,r.nextOccurrence),amount:r.amount,id:[i.id,r.id,r.revision,r.nextOccurrence].join('/')});
+ for(const i of s.items){const r=i.rules?.[0];if(r)offer({kind:'cycle',itemId:i.id,date:occurrence(r,r.nextOccurrence),amount:r.amount,id:[i.id,r.id,r.revision,r.nextOccurrence].join('/')});
  if(i.pendingCycle)offer({kind:'change',itemId:i.id,date:i.pendingCycle.date,id:i.id});
  for(const q of i.scheduled)offer({kind:'once',itemId:i.id,date:q.date,amount:q.amount,id:q.id})}
- if(!next)break;need(events.length<MAX_EVENTS,'CATCHUP_LIMIT');const i=item(s,next.itemId),r=i.rules[0];
+ if(!next)break;need(events.length<MAX_EVENTS,'CATCHUP_LIMIT');const i=item(s,next.itemId),r=i.rules?.[0];
  if(next.kind==='change')activate(s,i,i.pendingCycle.rule,now,next.date,true);
  else if(next.kind==='cycle'){if(r.amount>0){if(r.resetBeforeCredit&&r.compensationId!==undefined&&i.R>0){const target=item(s,r.compensationId);need(isComp(target),'COMPENSATION_TARGET');next.compensationId=target.id;next.compensated=i.R;onceCredit(s,target,i.R)}i.R=add(r.resetBeforeCredit?0:i.R,r.amount);i.B=Math.max(0,i.R)}r.nextOccurrence=add(r.nextOccurrence,1);const end=occurrence(r,r.nextOccurrence);need(end!==null,'NO_FUTURE_CYCLE');i.cycle={...options(i.cycle),start:next.date,end,P:r.amount,S:0};if(s.undo?.itemId===i.id)s.undo=null}
  else{onceCredit(s,i,next.amount);i.scheduled=i.scheduled.filter(q=>q.id!==next.id)}
@@ -88,20 +91,21 @@ function settleIn(s,now){
  }
  s.lastTime=now;return events;
 }
-function settle(state,now){validate(state);const s=trimShortcuts(copy(state)),events=settleIn(s,now);validate(s);return {state:s,events}}
+function normalize(state){validate(state);return compact(copy(state))}
+function settle(state,now){validate(state);const s=compact(copy(state)),events=settleIn(s,now);validate(s);return {state:s,events}}
 function apply(state,now,op){
- validate(state);need(op&&typeof op.type==='string','OP');const s=trimShortcuts(copy(state)),events=settleIn(s,now),today=localDate(now,s.timeZone);let i,resultId=null;
+ validate(state);need(op&&typeof op.type==='string','OP');const s=compact(copy(state)),events=settleIn(s,now),today=localDate(now,s.timeZone);let i,resultId=null;
  switch(op.type){
- case 'addItem':{need(s.items.length<LIMIT,'ITEM_LIMIT');const R=amount(op.initial??0);i={id:nextId(s,'i'),name:name(op.name),R,B:Math.max(0,R),revision:1,shortcuts:shortcuts(s,op.shortcuts),rules:[],cycle:emptyCycle(op.compensation===true?{enabled:false,threshold:0}:op.options),scheduled:[]};if(op.compensation===true){need(op.rule===undefined,'COMPENSATION_CYCLE');i.compensation=true}else{i.rules=[viable(newRule(s,i,op.rule,now))]}s.items.push(i);resultId=i.id;break}
- case 'editItem':i=item(s,op.itemId);if(op.name!==undefined)i.name=name(op.name);if(op.balance!==undefined){const b=amount(op.balance);if(b!==i.R){i.R=b;if(s.undo?.itemId===i.id)s.undo=null}}if(op.shortcuts!==undefined){const a=normalizeSlots(op.shortcuts);const old=i.shortcuts[0]?.slot===1?shortcutSlots(i.shortcuts):[];if(i.shortcuts[0]?.slot!==1||JSON.stringify(a)!==JSON.stringify(old)){i.shortcuts=shortcuts(s,a);i.revision=add(i.revision,1)}}if(op.compensation!==undefined&&op.compensation!==isComp(i)){need(typeof op.compensation==='boolean'&&op.effectiveDate===undefined&&!i.pendingCycle&&!referenced(s,i.id),'COMPENSATION_IN_USE');if(op.compensation){need(op.rule===undefined,'COMPENSATION_CYCLE');i.compensation=true;i.rules=[];i.cycle=emptyCycle({enabled:false,threshold:0})}else{delete i.compensation;i.rules=[viable(newRule(s,i,op.rule,now))];i.cycle=emptyCycle(op.options)}i.revision=add(i.revision,1);if(s.undo?.itemId===i.id)s.undo=null}if(op.rule!==undefined){need(!isComp(i),'COMPENSATION_CYCLE');const r=spec(op.rule),old=spec(i.rules[0]);if(JSON.stringify(r)!==JSON.stringify(old)||op.effectiveDate!==undefined){need(op.confirmed===true,'CYCLE_CONFIRM');setCycle(s,i,r,op.effectiveDate??today,now,today)}}if(op.options&&!isComp(i))i.cycle={...i.cycle,...options(op.options)};break;
+ case 'addItem':{need(s.items.length<LIMIT,'ITEM_LIMIT');const R=amount(op.initial??0);i={id:nextId(s,'i'),name:name(op.name),R,revision:1,shortcuts:shortcuts(s,op.shortcuts),scheduled:[]};if(op.compensation===true){need(op.rule===undefined&&op.options===undefined,'COMPENSATION_CYCLE');i.compensation=true}else{i.B=Math.max(0,R);i.cycle=emptyCycle(op.options);i.rules=[viable(newRule(s,i,op.rule,now))]}s.items.push(i);resultId=i.id;break}
+ case 'editItem':i=item(s,op.itemId);if(op.name!==undefined)i.name=name(op.name);if(op.balance!==undefined){const b=amount(op.balance);if(b!==i.R){i.R=b;if(s.undo?.itemId===i.id)s.undo=null}}if(op.shortcuts!==undefined){const a=normalizeSlots(op.shortcuts);const old=i.shortcuts[0]?.slot===1?shortcutSlots(i.shortcuts):[];if(i.shortcuts[0]?.slot!==1||JSON.stringify(a)!==JSON.stringify(old)){i.shortcuts=shortcuts(s,a);i.revision=add(i.revision,1)}}if(op.compensation!==undefined&&op.compensation!==isComp(i)){need(typeof op.compensation==='boolean'&&op.effectiveDate===undefined&&!i.pendingCycle&&!referenced(s,i.id),'COMPENSATION_IN_USE');if(op.compensation){need(op.rule===undefined,'COMPENSATION_CYCLE');i.compensation=true;delete i.rules;delete i.cycle;delete i.B}else{delete i.compensation;i.B=Math.max(0,i.R);i.rules=[viable(newRule(s,i,op.rule,now))];i.cycle=emptyCycle(op.options)}i.revision=add(i.revision,1);if(s.undo?.itemId===i.id)s.undo=null}if(op.rule!==undefined){need(!isComp(i),'COMPENSATION_CYCLE');const r=spec(op.rule),old=spec(i.rules[0]);if(JSON.stringify(r)!==JSON.stringify(old)||op.effectiveDate!==undefined){need(op.confirmed===true,'CYCLE_CONFIRM');setCycle(s,i,r,op.effectiveDate??today,now,today)}}if(op.options&&!isComp(i))i.cycle={...i.cycle,...options(op.options)};break;
  case 'setCycle':i=item(s,op.itemId);need(op.confirmed===true,'CYCLE_CONFIRM');setCycle(s,i,op.rule,op.effectiveDate??today,now,today);if(op.options)i.cycle={...i.cycle,...options(op.options)};break;
  case 'cancelCycle':i=item(s,op.itemId);need(op.confirmed===true&&i.pendingCycle,'PENDING_CYCLE');delete i.pendingCycle;break;
- case 'setOptions':i=item(s,op.itemId);i.cycle={...i.cycle,...options(op.options)};break;
+ case 'setOptions':i=item(s,op.itemId);need(!isComp(i),'COMPENSATION_CYCLE');i.cycle={...i.cycle,...options(op.options)};break;
  case 'credit':i=item(s,op.itemId);onceCredit(s,i,op.amount);break;
  case 'scheduleCredit':i=item(s,op.itemId);parts(op.date);need(op.date>today,'FUTURE_DATE_REQUIRED');resultId=nextId(s,'q');i.scheduled.push({id:resultId,date:op.date,amount:amount(op.amount,'positive')});break;
  case 'cancelCredit':i=item(s,op.itemId);need(op.confirmed===true&&i.scheduled.some(q=>q.id===op.creditId),'CREDIT_UNKNOWN');i.scheduled=i.scheduled.filter(q=>q.id!==op.creditId);break;
- case 'action':i=item(s,op.itemId);need(i.revision===op.revision&&i.shortcuts.some(a=>a.slot===1),'STALE_ACTION');{const a=derivedActions(i).find(x=>x.id===op.actionId);need(a,'ACTION_UNKNOWN');i.R=add(i.R,a.amount);if(i.cycle.start!==null)i.cycle.S=add(i.cycle.S,-a.amount);s.undo={id:nextId(s,'u'),itemId:i.id,amount:-a.amount}}break;
- case 'undo':i=item(s,op.itemId);need(i.revision===op.revision&&s.undo?.itemId===i.id&&s.undo.id===op.undoId,'UNDO_UNAVAILABLE');i.R=add(i.R,s.undo.amount);if(i.cycle.start!==null)i.cycle.S=add(i.cycle.S,-s.undo.amount);s.undo=null;break;
+ case 'action':i=item(s,op.itemId);need(i.revision===op.revision&&i.shortcuts.some(a=>a.slot===1),'STALE_ACTION');{const a=derivedActions(i).find(x=>x.id===op.actionId);need(a,'ACTION_UNKNOWN');i.R=add(i.R,a.amount);if(i.cycle&&i.cycle.start!==null)i.cycle.S=add(i.cycle.S,-a.amount);s.undo={id:nextId(s,'u'),itemId:i.id,amount:-a.amount}}break;
+ case 'undo':i=item(s,op.itemId);need(i.revision===op.revision&&s.undo?.itemId===i.id&&s.undo.id===op.undoId,'UNDO_UNAVAILABLE');i.R=add(i.R,s.undo.amount);if(i.cycle&&i.cycle.start!==null)i.cycle.S=add(i.cycle.S,-s.undo.amount);s.undo=null;break;
  case 'deleteItem':i=item(s,op.itemId);need(op.confirmed===true,'DELETE_CONFIRM');need(!referenced(s,i.id),'COMPENSATION_IN_USE');s.items=s.items.filter(x=>x.id!==i.id);if(s.undo?.itemId===i.id)s.undo=null;break;
  default:fail('OP_UNKNOWN')
  }
@@ -111,11 +115,11 @@ function apply(state,now,op){
 function migrate(old,now){
  V2.validate(old);const s=V2.settle(old,now).state;need(now>=old.lastTime,'CLOCK_ROLLBACK');s.schemaVersion=3;
  for(const i of s.items){const r=i.rules[0]??newRule(s,i,{unit:'month',every:1,anchor:localDate(now,s.timeZone).slice(0,7)+'-01',amount:0,resetBeforeCredit:false},now);i.rules=[viable(r)];i.cycle=emptyCycle({enabled:r.amount>0,threshold:10});i.scheduled=[]}
- return validate(trimShortcuts(s));
+ return validate(compact(s));
 }
 function progress(i,today){
  const c=i.cycle;
- if(!c.enabled)return {status:'disabled',actual:null,expected:null,lead:null};
+ if(!c||!c.enabled)return {status:'disabled',actual:null,expected:null,lead:null};
  if(c.start===null||c.P===0)return {status:'awaiting-cycle',actual:null,expected:null,lead:null};
  if(today>=c.end||i.pendingCycle&&today>=i.pendingCycle.date)return {status:'settlement-required',actual:null,expected:null,lead:null};
  const n=days(c.start,c.end),d=days(c.start,today)+1;need(n>0&&d>0&&d<=n,'PERIOD_DAY');
@@ -124,5 +128,5 @@ function progress(i,today){
  const status=c.threshold===0?'warnings-off':S>P?'over-supplement':diff*100n>=BigInt(c.threshold)*P*N?'ahead-N':diff>0n?'ahead':'normal';
  return {status,actual:c.S/c.P,expected:d/n,lead:c.S/c.P-d/n};
 }
-function view(s,now=s.lastTime){validate(s);need(now>=s.lastTime,'CLOCK_ROLLBACK');const today=localDate(now,s.timeZone);return {items:s.items.slice().sort((a,b)=>(isComp(a)?1:a.rules[0].resetBeforeCredit?2:0)-(isComp(b)?1:b.rules[0].resetBeforeCredit?2:0)||(b.rules[0]?.amount??0)-(a.rules[0]?.amount??0)||Number(a.id.slice(1))-Number(b.id.slice(1))).map(i=>({id:i.id,name:i.name,revision:i.revision,shortcuts:derivedActions(i),...ratio(i.R,i.B),period:progress(i,today),negative:i.R<0})),total:totals(s),undo:copy(s.undo)}}
-module.exports=Object.freeze({VERSION,MAX_EVENTS,create,parseMoney,localDate,occurrence,settle,apply,view,validate,migrate});
+function view(s,now=s.lastTime){validate(s);need(now>=s.lastTime,'CLOCK_ROLLBACK');const today=localDate(now,s.timeZone);return {items:s.items.slice().sort((a,b)=>(isComp(a)?1:a.rules[0].resetBeforeCredit?2:0)-(isComp(b)?1:b.rules[0].resetBeforeCredit?2:0)||(b.rules?.[0]?.amount??0)-(a.rules?.[0]?.amount??0)||Number(a.id.slice(1))-Number(b.id.slice(1))).map(i=>({id:i.id,name:i.name,revision:i.revision,shortcuts:derivedActions(i),...ratio(i.R,isComp(i)?0:i.B),period:progress(i,today),negative:i.R<0})),total:totals(s),undo:copy(s.undo)}}
+module.exports=Object.freeze({VERSION,MAX_EVENTS,create,parseMoney,localDate,occurrence,settle,apply,view,validate,migrate,normalize});

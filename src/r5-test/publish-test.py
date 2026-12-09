@@ -1,11 +1,11 @@
 """One bounded product Test publication. Run only on explicit develop release workflow.
 Never overwrite existing immutable assets, use Official, or modify Pages.
 """
-import argparse, hashlib, json, os, pathlib, subprocess, urllib.request, urllib.parse
+import argparse, hashlib, json, os, pathlib, subprocess, urllib.request, urllib.parse, re
 P=pathlib.Path
 q=argparse.ArgumentParser();q.add_argument('--repo',required=True);q.add_argument('--commit',required=True);q.add_argument('--dir',required=True,type=P);q.add_argument('--tag',required=True);a=q.parse_args()
 repo=a.repo;sha=a.commit;tag=a.tag;d=a.dir
-allowed={'s10459020/SAM':(1483096369,{'sam-scriptable-test-v0.4.0':('sam','SAM.js','0.4.0'),'installer-component-test-v1.0.0':('installer','Installer.js','1.0.0')}),'s10459020/MoneyWidget':(1481589629,{'moneywidget-scriptable-test-v1.2.0':('moneywidget','MoneyWidget.js','1.2.0')})}
+allowed={'s10459020/SAM':(1483096369,{'sam-scriptable-test-v0.4.0':('sam','SAM.js','0.4.0'),'installer-component-test-v1.0.0':('installer','Installer.js','1.0.0')}),'s10459020/MoneyWidget':(1481589629,{'moneywidget-scriptable-test-v1.2.1':('moneywidget','MoneyWidget.js','1.2.1')})}
 assert os.environ.get('GITHUB_REPOSITORY')==repo and os.environ.get('GITHUB_REF')=='refs/heads/develop' and os.environ.get('GITHUB_SHA')==sha
 assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()==sha
 repoid,tags=allowed[repo];ident,name,ver=tags[tag];api='repos/'+repo
@@ -30,7 +30,7 @@ else:
  assert not rs,'release without tag'
  ref=gh('-X','POST',api+'/git/refs','-f','ref=refs/tags/'+tag,'-f','sha='+sha);assert ref['object']['type']=='commit' and ref['object']['sha']==sha
 if rs:r=rs[0]
-else:r=gh('-X','POST',api+'/releases','-f','tag_name='+tag,'-f','target_commitish='+sha,'-F','draft=true','-F','prerelease=true','-f','name='+ident+' '+ver+' — isolated synthetic Test','-f','body=Local synthetic Test only. Existing data and unknown scripts must not be replaced. Native GUI/Widget and cross-process transaction safety are not yet qualified. No real financial data, Official deployment, iCloud or Widget debit.')
+else:r=gh('-X','POST',api+'/releases','-f','tag_name='+tag,'-f','target_commitish='+sha,'-F','draft=true','-F','prerelease=true','-f','name='+ident+' '+ver+' — isolated synthetic Test','-f','body=Local synthetic Test only. Existing data and unknown scripts must not be replaced. Native GUI/Widget and cross-process transaction safety are not yet qualified. No real financial data, Official deployment or Widget debit. Scripts may be in local or iCloud Documents; synthetic ledger stays local. Native cloud synchronization and concurrency are not qualified.')
 rid=r['id']
 def check_meta(r,complete=True):
  assert r['tag_name']==tag and r['target_commitish']==sha and r['prerelease'] is True and r['id']==rid
@@ -38,7 +38,10 @@ def check_meta(r,complete=True):
  if complete:assert set(assets)==set(expected)
  for n,x in assets.items():
   size,digest=expected[n];assert x['id']>0 and x['size']==size and x['digest']=='sha256:'+digest and x['state']=='uploaded'
-  assert x['browser_download_url']==f'https://github.com/{repo}/releases/download/{tag}/{n}'
+  url=x['browser_download_url'];public_url=f'https://github.com/{repo}/releases/download/{tag}/{n}'
+  # GitHub drafts have an untagged-* internal download path. Never consume it as public.
+  draft_url=bool(re.fullmatch(r'https://github\.com/'+re.escape(repo)+r'/releases/download/untagged-[a-f0-9]+/'+re.escape(n),url))
+  assert url==public_url or (r['draft'] is True and draft_url), 'asset download URL identity'
   assert x['url']==f'https://api.github.com/{api}/releases/assets/{x["id"]}'
  return assets
 assets=check_meta(r,not r['draft'])

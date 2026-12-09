@@ -25,7 +25,7 @@ jobs:
           node mw/native-replacement.test.cjs | tee /tmp/mw-native.log
           grep -F '6/6 native replacement cases' /tmp/mw-native.log
           node mw/admission.test.cjs | tee /tmp/mw-admission.log
-          grep -F '11/11 product admission cases' /tmp/mw-admission.log
+          grep -F '15/15 product admission cases' /tmp/mw-admission.log
   publish:
     needs: verify
     if: github.repository == 's10459020/MoneyWidget' && github.ref == 'refs/heads/develop'
@@ -40,5 +40,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 src/r5-test/stage-release.py --commit "$GITHUB_SHA" --version 1.2.0 --out /tmp/r5-stage
-          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage --tag moneywidget-scriptable-test-v1.2.0
+          python3 src/r5-test/stage-release.py --commit "$GITHUB_SHA" --version 1.2.1 --out /tmp/r5-stage
+          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage --tag moneywidget-scriptable-test-v1.2.1

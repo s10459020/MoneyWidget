@@ -6,7 +6,7 @@ function ruleFields(f,reference,prior){check(f&&['day','week','month','year'].in
 function optionFields(f){const value=typeof f?.threshold==='string'?f.threshold.trim():'';check(f&&typeof f.enabled==='boolean'&&/^\d+$/.test(value)&&Number(value)<=100,'CYCLE_OPTIONS');return {enabled:f.enabled,threshold:Number(value)}}
 function operation(message,snap){check(message&&message.generation===snap.generation,'STALE_FORM');const f=message.fields||{},i=snap.state.items.find(x=>x.id===message.itemId);check(snap.state.schemaVersion===3,'REFRESH_REQUIRED');switch(message.kind){
  case 'addItem':return {type:'addItem',name:f.name,initial:E.parseMoney(f.balance.trim()),shortcuts:debitFields(f.debit),...(f.compensation===true?{compensation:true}:{rule:ruleFields(f.rule,f.effectiveDate??snap.date),options:optionFields(f.options),...(f.effectiveDate!==undefined?{effectiveDate:f.effectiveDate}:{})})};
- case 'editItem':check(i,'ITEM_UNKNOWN');check(f.cancelAppointment===undefined||f.cancelAppointment===true&&f.effectiveDate===undefined,'PENDING_CYCLE');return {type:'editItem',itemId:i.id,name:f.name,balance:E.parseMoney(f.balance.trim()),shortcuts:debitFields(f.debit),...(f.compensation!==undefined?{compensation:f.compensation}:{}),...(f.rule?{rule:ruleFields(f.rule,f.effectiveDate??snap.date,(f.effectiveDate!==undefined?i.pendingCycle?.rule:undefined)??i.rules?.[0])}:{}),...(f.options?{options:optionFields(f.options)}:{}),confirmed:f.confirmed===true,...(f.cancelAppointment===true?{cancelAppointment:true}:{}),...(f.effectiveDate!==undefined?{effectiveDate:f.effectiveDate}:{})};
+ case 'editItem':check(i,'ITEM_UNKNOWN');check(f.cancelAppointment===undefined||f.cancelAppointment===true&&f.effectiveDate===undefined,'PENDING_CYCLE');return {type:'editItem',itemId:i.id,name:f.name,balance:E.parseMoney(f.balance.trim()),shortcuts:debitFields(f.debit),...(f.compensation!==undefined?{compensation:f.compensation}:{}),...(f.rule?{rule:ruleFields(f.rule,f.effectiveDate??snap.date,i.rules?.[0])}:{}),...(f.options?{options:optionFields(f.options)}:{}),confirmed:f.confirmed===true,...(f.cancelAppointment===true?{cancelAppointment:true}:{}),...(f.effectiveDate!==undefined?{effectiveDate:f.effectiveDate}:{})};
  case 'deleteItem':check(i&&f.confirmed===true,'DELETE_CONFIRM');return {type:'deleteItem',itemId:i.id,confirmed:true};
  case 'credit':{check(i&&typeof f.amount==='string','CREDIT_FIELDS');const amount=E.parseMoney(f.amount.trim());check(amount>0,'CREDIT_AMOUNT');return {type:'credit',itemId:i.id,amount}}
  case 'scheduleCredit':{check(i&&typeof f.amount==='string'&&typeof f.date==='string','CREDIT_FIELDS');const amount=E.parseMoney(f.amount.trim());check(amount>0,'CREDIT_AMOUNT');return {type:'scheduleCredit',itemId:i.id,amount,date:f.date}}
@@ -41,22 +41,20 @@ function edit(id){
  clear();const i=id?item(id):null;if(id&&!i)return home();const c=card();c.append(node('h2',i?'編輯預算':'新增預算'));
  const n=field(c,'項目名稱',i?i.name:''),b=field(c,'目前餘額',i?fmt(i.R):'0'),d=field(c,'扣款金額',i?.shortcuts.find(a=>a.slot===1)?fmt(-i.shortcuts.find(a=>a.slot===1).amount):'0');d.required=true;
  const typeOf=r=>r?.resetBeforeCredit?'reset':'accumulate',type=select(c,'項目類型',[['accumulate','累積式'],['reset','重置式'],['compensation','補償式']],i?.compensation?'compensation':typeOf(i?.rules?.[0]));
- const appointment=i?.pendingCycle??(i?.rules?.[0]?.startsOn?{date:i.rules[0].startsOn,rule:i.rules[0]}:null);
- const detail=node('div');c.append(detail);let read=null,readOptions=null,future=null,dt=null,scheduled=!!appointment,regularDraft=null,plannedDraft=null,optionDraft=null,dateDraft=appointment?.date??snap.date,renderedType=null;
- const originalType=type.value;if(appointment)type.value=typeOf(appointment.rule);
- const remember=()=>{if(read){if(scheduled)plannedDraft=read();else regularDraft=read()}if(readOptions)optionDraft=readOptions();if(dt)dateDraft=dt.value};
+ const appointment=i?.rules?.[0]?.startsOn?{date:i.rules[0].startsOn}:null;
+ const detail=node('div');c.append(detail);let read=null,readOptions=null,future=null,dt=null,scheduled=!!appointment,ruleDraft=null,optionDraft=null,dateDraft=appointment?.date??snap.date,renderedType=null;
+ const remember=()=>{if(read)ruleDraft=read();if(readOptions)optionDraft=readOptions();if(dt)dateDraft=dt.value};
  const renderType=()=>{
   detail.replaceChildren();read=readOptions=future=dt=null;renderedType=type.value;
   if(type.value==='compensation'){
-   const sources=snap.state.items.filter(x=>x.rules?.[0]?.compensationId===id).map(x=>x.name),pending=snap.state.items.filter(x=>x.pendingCycle?.rule.compensationId===id&&x.rules?.[0]?.compensationId!==id).map(x=>x.name);
+   const sources=snap.state.items.filter(x=>x.rules?.[0]?.compensationId===id&&!x.rules[0].startsOn).map(x=>x.name),pending=snap.state.items.filter(x=>x.rules?.[0]?.compensationId===id&&x.rules[0].startsOn).map(x=>x.name);
    detail.append(node('p','補償來源：'+(sources.join('、')||'尚未設定'),'hint muted'));if(pending.length)detail.append(node('p','預約來源：'+pending.join('、'),'hint muted'));return
   }
   const block=node('div',undefined,'cycleblock');block.append(node('h2','週期入帳'));detail.append(block);
-  const r=scheduled?(appointment?.rule??i?.rules?.[0]):i?.rules?.[0];
-  read=cycleFields(block,r,type.value,scheduled?plannedDraft:regularDraft);
+  read=cycleFields(block,i?.rules?.[0],type.value,ruleDraft);
   const ap=node('div',undefined,'appointment');block.append(ap);future=checkbox(ap,'預約週期',scheduled);
-  if(scheduled)dt=field(ap,'週期變更生效日',dateDraft,'date');
-  future.onchange=()=>{remember();const next=future.checked;const prev=read();if(next&&!plannedDraft)plannedDraft=prev;if(!next&&!i?.pendingCycle)regularDraft=prev;scheduled=next;if(i?.pendingCycle)type.value=next?typeOf(plannedDraft?{resetBeforeCredit:plannedDraft.reset}:appointment.rule):typeOf(regularDraft?{resetBeforeCredit:regularDraft.reset}:i.rules[0]);renderType()};
+  if(scheduled)dt=field(ap,'週期啟用日',dateDraft,'date');
+  future.onchange=()=>{remember();scheduled=future.checked;renderType()};
   readOptions=optionsFields(detail,optionDraft??i?.cycle);
  };
  type.onchange=()=>{remember();if(type.value==='compensation'&&appointment&&scheduled){type.value=renderedType;notice.textContent='請先取消勾選預約週期並儲存，再變更為補償式';return}renderType()};renderType();

@@ -20,7 +20,7 @@ function decode(x,ch){const b=unseal(x);need(keys(b,['schema','schemaVersion','a
  if(b.schema==='mw-independent/v2'){
  need(keys(b,['schema','appId','channel','generation','previous','state','receipt'])&&pos(b.generation)&&(b.generation===1?b.previous===null:hex(b.previous)),'LINEAGE');
  const r=b.receipt;if(r!==null)need(keys(r,['base','request'])&&r.base===b.generation-1&&pos(r.base)&&hex(r.request),'RECEIPT');
- return {format:2,needsSingleCycle:b.state.items.some(i=>i.pendingCycle!==undefined),state:E.normalize(b.state),generation:b.generation,previous:b.previous,sha:x.sha256,receipt:r}
+ const normalized=E.normalize(b.state);return {format:2,needsSingleCycle:b.state.items.some((i,k)=>i.pendingCycle!==undefined||i.rules?.[0]?.startsOn&&i.rules[0].anchor!==normalized.items[k].rules[0].anchor),state:normalized,generation:b.generation,previous:b.previous,sha:x.sha256,receipt:r}
  }
  need(b.schema==='mw-independent/v1'&&keys(b,['schema','appId','channel','files']),'DATA_SCHEMA');const f=b.files;
  need(f&&typeof f==='object'&&!Array.isArray(f)&&Object.keys(f).every(k=>['state.json','backup.json'].includes(k))&&typeof f['state.json']==='string','FILES');

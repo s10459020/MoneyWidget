@@ -101,7 +101,6 @@ function apply(state,now,op){
  case 'action':i=item(s,op.itemId);need(i.revision===op.revision&&i.shortcuts.some(a=>a.slot===1),'STALE_ACTION');{const a=derivedActions(i).find(x=>x.id===op.actionId);need(a,'ACTION_UNKNOWN');i.R=add(i.R,a.amount);if(i.cycle.start!==null)i.cycle.S=add(i.cycle.S,-a.amount);s.undo={id:nextId(s,'u'),itemId:i.id,amount:-a.amount}}break;
  case 'undo':i=item(s,op.itemId);need(i.revision===op.revision&&s.undo?.itemId===i.id&&s.undo.id===op.undoId,'UNDO_UNAVAILABLE');i.R=add(i.R,s.undo.amount);if(i.cycle.start!==null)i.cycle.S=add(i.cycle.S,-s.undo.amount);s.undo=null;break;
  case 'deleteItem':i=item(s,op.itemId);need(op.confirmed===true,'DELETE_CONFIRM');s.items=s.items.filter(x=>x.id!==i.id);if(s.undo?.itemId===i.id)s.undo=null;break;
- case 'reorder':need(Array.isArray(op.ids)&&op.ids.length===s.items.length&&new Set(op.ids).size===op.ids.length,'ORDER');s.items=op.ids.map(id=>item(s,id));break;
  default:fail('OP_UNKNOWN')
  }
  validate(s);return {state:s,events,resultId};
@@ -123,5 +122,5 @@ function progress(i,today){
  const status=S>P?'over-supplement':diff*100n>=BigInt(c.threshold)*P*N?'ahead-N':diff>0n?'ahead':'normal';
  return {status,actual:c.S/c.P,expected:d/n,lead:c.S/c.P-d/n};
 }
-function view(s,now=s.lastTime){validate(s);need(now>=s.lastTime,'CLOCK_ROLLBACK');const today=localDate(now,s.timeZone);return {items:s.items.map(i=>({id:i.id,name:i.name,revision:i.revision,shortcuts:derivedActions(i),...ratio(i.R,i.B),period:progress(i,today),negative:i.R<0})),total:totals(s),undo:copy(s.undo)}}
+function view(s,now=s.lastTime){validate(s);need(now>=s.lastTime,'CLOCK_ROLLBACK');const today=localDate(now,s.timeZone);return {items:s.items.slice().sort((a,b)=>Number(a.rules[0].resetBeforeCredit)-Number(b.rules[0].resetBeforeCredit)||b.rules[0].amount-a.rules[0].amount||Number(a.id.slice(1))-Number(b.id.slice(1))).map(i=>({id:i.id,name:i.name,revision:i.revision,shortcuts:derivedActions(i),...ratio(i.R,i.B),period:progress(i,today),negative:i.R<0})),total:totals(s),undo:copy(s.undo)}}
 module.exports=Object.freeze({VERSION,MAX_EVENTS,create,parseMoney,localDate,occurrence,settle,apply,view,validate,migrate});

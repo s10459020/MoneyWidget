@@ -1,0 +1,31 @@
+name: R5 resume fixed Test draft publication
+on:
+  push:
+    branches: [develop]
+    paths: ['.github/workflows/r5-product-test-resume.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 's10459020/MoneyWidget' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Finish the same draft without changing fixed source or assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FIXED: 364939ee22258cf416ff8970c7976e5858ca9a21
+        run: |
+          set -euo pipefail
+          # Workflow revision and fixed build source are intentionally distinct.
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$FIXED" "$GITHUB_SHA"
+          cp src/r5-test/publish-test-resume.py /tmp/r5-publish-resume.py
+          python3 -m py_compile /tmp/r5-publish-resume.py
+          git checkout --detach "$FIXED"
+          test "$(git rev-parse HEAD)" = "$FIXED"
+          python3 src/r5-test/stage-release.py --commit "$FIXED" --version 1.2.0 --out /tmp/r5-stage
+          python3 /tmp/r5-publish-resume.py --repo "$GITHUB_REPOSITORY" --commit "$FIXED" --dir /tmp/r5-stage --tag moneywidget-scriptable-test-v1.2.0

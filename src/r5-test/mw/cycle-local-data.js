@@ -22,6 +22,7 @@ function session(data,clock=Date.now){
  function read(){const b=data.read();need(b.value,'NOT_INITIALIZED');return b}
  function apply(b,g,op){const v=b.value,s=v.state,now=clock();need(s.schemaVersion===3,'REFRESH_REQUIRED');need(E.localDate(now,s.timeZone)===E.localDate(s.lastTime,s.timeZone),'STALE_FORM_DATE');
  need(op&&['addItem','editItem','deleteItem','credit','scheduleCredit','cancelCredit','action','undo','setCycle','setOptions','cancelCycle'].includes(op.type),'OP');
+ const keys=(x,ks)=>Object.keys(x).sort().join('|')===ks.slice().sort().join('|');if(op.type==='credit')need(keys(op,['type','itemId','amount']),'CREDIT_FIELDS');if(op.type==='action')need(keys(op,['type','itemId','actionId','revision']),'ACTION_FIELDS');if(op.type==='undo')need(keys(op,['type','itemId','undoId','revision']),'ACTION_FIELDS');
  const req=S.digest({appId:'moneywidget',channel:'test',generation:g,operation:op});if(v.receipt?.base===g&&v.receipt.request===req)return {status:'ALREADY_COMMITTED_RELOAD',snapshot:output(v)};
  need(g===v.generation,'STALE_GENERATION');const a=E.apply(s,now,op);const n=data.commit(b,a.state,{base:g,request:req});return {status:'COMMITTED',snapshot:output(n)}
  }

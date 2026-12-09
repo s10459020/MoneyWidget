@@ -10,12 +10,14 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Full cycle candidate and legacy regression
         working-directory: src/r5-test
         run: |
           set -euo pipefail
           node mw/cycle-engine.test.cjs
-          node --test mw/cycle-integration.test.cjs
+          node --test mw/cycle-integration.test.cjs mw/cycle-1.6.2-upgrade.test.cjs
           python3 build-cycle.py
           MW_BUILD_OUT=/tmp/mw-cycle-rebuild python3 build-cycle.py
           cmp built-cycle/MoneyWidget.js /tmp/mw-cycle-rebuild/MoneyWidget.js

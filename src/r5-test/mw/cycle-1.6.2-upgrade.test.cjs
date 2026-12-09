@@ -1,0 +1,20 @@
+'use strict';
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cp=require('node:child_process'),assert=require('node:assert/strict'),{test}=require('node:test');
+const N=require('./cycle-local-data'),W=require('./cycle-widget');
+const prior='9323b7b6600d431d398574bb71a968d4b038dd16',at=d=>Date.parse(d+'T10:00:00+08:00'),start=at('2026-12-09'),due=at('2026-12-10'),later=at('2026-12-20');
+const rule={unit:'day',every:10,anchor:'2026-12-10',amount:1000000,resetBeforeCredit:false},opts={enabled:true,threshold:10};
+const id='a'.repeat(64);
+function fixture(fn){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'mw162-'));try{
+ for(const n of ['cycle-engine.js','engine.js','cycle-storage.js','cycle-local-data.js','hash.js'])fs.writeFileSync(path.join(dir,n),cp.execFileSync('git',['show',prior+':src/r5-test/mw/'+n]));
+ const O=require(path.join(dir,'cycle-local-data.js'));let now=start,fault=null;const files={},io={exists:k=>Object.hasOwn(files,k),read:k=>files[k],write:(k,v)=>files[k]=v,remove:k=>delete files[k],replace(a,b){if(fault==='before')throw Error('BEFORE');files[b]=files[a];if(fault==='after')throw Error('AFTER');delete files[a]}};
+ const old=O.session(O.createData(io),()=>now);old.prepare();const commit=(s,op)=>s.commit(s.readOnlySnapshot().generation,op).snapshot;
+ let x=commit(old,{type:'addItem',name:'TEST',initial:300000,shortcuts:[-110000],rule,options:opts});const i=x.state.items[0];now=due;x=old.snapshot();x=commit(old,{type:'action',itemId:i.id,revision:i.revision,actionId:i.shortcuts[0].id});
+ x=commit(old,{type:'scheduleCredit',itemId:i.id,date:'2026-12-20',amount:200000});x=commit(old,{type:'setCycle',itemId:i.id,rule:{...rule,anchor:'2026-12-20',amount:2000000},effectiveDate:'2026-12-20',confirmed:true});
+ const open=()=>N.session(N.createData(io),()=>now);fn({files,io,open,old,x,time:t=>now=t,fault:v=>fault=v,commit});
+ }finally{fs.rmSync(dir,{recursive:true,force:true})}}
+test('actual 1.6.2 split state with pending cycle, scheduled credit, spend and undo upgrades unchanged; flat writes only',()=>fixture(({files,open,old,x,time})=>{
+ const raw=files['state.json'],s=open();assert.deepEqual(s.readOnlySnapshot().state,x.state);assert.equal(files['state.json'],raw);const y=s.snapshot();assert.deepEqual(y.state,x.state);assert.equal(files['backup.json'],raw);assert.equal(JSON.parse(files['state.json']).body.schema,'mw-independent/v2');assert.equal(old.health().healthy,false);assert.equal(s.snapshot().generation,y.generation);
+ time(later);const z=s.snapshot();assert.equal(z.state.items[0].R,3390000);assert.equal(z.state.items[0].cycle.P,2000000);assert.equal(z.state.items[0].cycle.S,0);assert.equal(z.state.items[0].scheduled.length,0);assert.equal(z.state.items[0].pendingCycle,undefined);assert.equal(s.snapshot().generation,z.generation);
+}));
+test('actual prior format conversion interrupted at native replacement preserves predecessor and pending operations',()=>{for(const mode of ['before','after'])fixture(({files,io,open,x,fault})=>{const raw=files['state.json'];fault(mode);assert.throws(()=>open().snapshot(),/COMMIT_UNKNOWN/);assert.equal(open().health().error,'UNFINISHED_COMMIT');fault(null);assert.equal(N.createData(io).recover(),mode==='before'?'RECOVERED':'ALREADY_COMMITTED');assert.deepEqual(open().readOnlySnapshot().state,x.state);assert.equal(files['backup.json'],raw);assert(!files['candidate.json'])})});
+test('first debit on existing 1.6.2 same-day state converts once and preserves undo',()=>fixture(({files,open,x})=>{const s=open(),before=s.readOnlySnapshot(),i=x.state.items[0];const a=W.choices(before,id).find(q=>q.op.actionId===i.shortcuts[0].id+'.small');assert(a);const r=W.runAction(s,id,{id:a.id}).snapshot;assert.equal(r.state.items[0].R,i.R-11000);assert.equal(r.state.items[0].cycle.S,i.cycle.S+11000);assert.throws(()=>W.runAction(s,id,{id:a.id}));const u=W.choices(r,id).find(q=>q.op.type==='undo');const restored=W.runAction(s,id,{id:u.id}).snapshot;assert.equal(restored.state.items[0].R,i.R);assert.equal(restored.state.items[0].cycle.S,i.cycle.S);assert.equal(JSON.parse(files['state.json']).body.schema,'mw-independent/v2')}));

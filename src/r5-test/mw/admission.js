@@ -9,7 +9,7 @@ function admit(e){
  const matches=roots.filter(f=>f.joinPath(f.documentsDirectory(),'MoneyWidget.js')===module?.filename);
  need(matches.length===1,'TEST_SCRIPT_PATH_REQUIRED');
  const scripts=matches[0],other=roots.find(f=>f!==scripts),file=module.filename;
- function checkScript(){need(scripts.fileExists(file)&&!scripts.isDirectory(file),'TEST_SCRIPT_REQUIRED');const names=scripts.listContents(scripts.documentsDirectory());need(names.includes('MoneyWidget.js')&&!names.some(n=>n!=='MoneyWidget.js'&&n.toLowerCase()==='moneywidget.js'),'TEST_CASE_CONFLICT');need(!other.listContents(other.documentsDirectory()).some(n=>/^moneywidget\\.js(?:\\.(?:backup|stage|receipt|intent))?$/i.test(n)),'TEST_OTHER_ROOT_CONFLICT')}
+ function checkScript(){need(scripts.fileExists(file)&&!scripts.isDirectory(file),'TEST_SCRIPT_REQUIRED');const names=scripts.listContents(scripts.documentsDirectory());need(names.includes('MoneyWidget.js')&&!names.some(n=>n!=='MoneyWidget.js'&&n.toLowerCase()==='moneywidget.js'),'TEST_CASE_CONFLICT');need(!other.listContents(other.documentsDirectory()).some(n=>['moneywidget.js','moneywidget.js.backup','moneywidget.js.stage','moneywidget.js.receipt','moneywidget.js.intent'].includes(n.toLowerCase())),'TEST_OTHER_ROOT_CONFLICT')}
  checkScript();
  const marker='const MW_ENTRY_ID="'+entryId+'";\n';need(/^[a-f0-9]{64}$/.test(entryId),'MW_ENTRY_ID');
  const raw=scripts.readString(file);need(raw.startsWith(marker)&&hash(Data.fromString('const MW_ENTRY_ID="'+'0'.repeat(64)+'";\n'+raw.slice(marker.length)).getBytes())===entryId,'MW_EXECUTION_CHANGED');

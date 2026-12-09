@@ -1,5 +1,5 @@
 name: R5 bounded synthetic Test product publication
-# 1.6.0: verified cycle candidate, explicit migration, synthetic Test only.
+# 1.6.1: one stored debit, fixed tenth, corner dot, default upgrade and pending cycle.
 on:
   push:
     branches: [develop]
@@ -48,5 +48,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 src/r5-test/stage-release.py --commit "$GITHUB_SHA" --version 1.6.0 --out /tmp/r5-stage
-          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage --tag moneywidget-scriptable-test-v1.6.0
+          python3 src/r5-test/stage-release.py --commit "$GITHUB_SHA" --version 1.6.1 --out /tmp/r5-stage
+          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage --tag moneywidget-scriptable-test-v1.6.1

@@ -3,11 +3,11 @@ const E=require('./cycle-engine');
 const need=(x,m)=>{if(!x)throw Error(m)};
 const money=n=>{const a=String(Math.abs(n)).padStart(3,'0');return(n<0?'-':'')+a.slice(0,-2).replace(/\B(?=(\d{3})+(?!\d))/g,',')+(a.endsWith('00')?'':'.'+a.slice(-2))};
 // IDs bind the displayed operation to this exact build, generation, item revision and action.
-function actionID(snap,entryId,kind,i,a){return ['mw182',entryId,snap.generation,kind,i.id,i.revision,a].join(':')}
+function actionID(snap,entryId,kind,i,a){return ['mw183',entryId,snap.generation,kind,i.id,i.revision,a].join(':')}
 function choices(snap,entryId){if(snap.state.schemaVersion!==3)return [];need(/^[a-f0-9]{64}$/.test(entryId),'MW_ENTRY_ID');const out=[];for(const i of snap.view.items)for(const a of i.shortcuts)out.push({id:actionID(snap,entryId,'debit',i,a.id),label:a.slot===1?'主要扣款':'小額扣款',itemId:i.id,op:{type:'action',itemId:i.id,revision:i.revision,actionId:a.id}});const u=snap.state.undo;if(u){const i=snap.state.items.find(x=>x.id===u.itemId);need(i,'UNDO_STATE');out.push({id:actionID(snap,entryId,'undo',i,u.id),label:'復原',op:{type:'undo',itemId:i.id,revision:i.revision,undoId:u.id}})}return out}
 function currentDay(snap){return snap.date===E.localDate(snap.state.lastTime,snap.state.timeZone)}
 function resolveAction(snap,entryId,action){need(action&&typeof action.id==='string'&&action.id.length<=256&&action.isOn===undefined,'WIDGET_ACTION');need(currentDay(snap),'STALE_FORM_DATE');const selected=choices(snap,entryId).find(c=>c.id===action.id);need(selected,'STALE_WIDGET_ACTION');return selected.op}
-function refreshID(entryId){need(/^[a-f0-9]{64}$/.test(entryId),'MW_ENTRY_ID');return 'mw182:'+entryId+':refresh'}
+function refreshID(entryId){need(/^[a-f0-9]{64}$/.test(entryId),'MW_ENTRY_ID');return 'mw183:'+entryId+':refresh'}
 function isRefresh(entryId,action){return !!action&&action.isOn===undefined&&action.id===refreshID(entryId)}
 function runAction(session,entryId,action){if(isRefresh(entryId,action))return {status:'REFRESHED',snapshot:session.snapshot()};return session.commitResolved(snap=>resolveAction(snap,entryId,action))}
 // Point budgets estimate the large Widget frame from screen size; no native frame measurement.
@@ -36,11 +36,11 @@ function makeWidget(snapshot,{ListWidget,Color,Font,Size,Rect,Point,Path,DrawCon
  const opts=native&&day&&!options.holdActions?choices(snapshot,entryId):[],undo=opts.find(o=>o.op.type==='undo'),u=head.addStack();u.size=new Size(44,44);u.centerAlignContent();u.addSpacer();txt(u,'↶',21,undo?colors.text:colors.track,true);u.addSpacer();if(undo)u.setAction('復原最近扣款',{id:undo.id});w.addSpacer(p.gap);
  if(!view.items.length){txt(w,'尚無預算項目',16);w.addSpacer(5);txt(w,'開啟 MoneyWidget 新增',12,colors.muted);return w}
  for(const [ri,tiles] of p.tiles.entries()){if(ri)w.addSpacer(p.gap);const row=w.addStack();row.spacing=0;row.size=new Size(0,p.row);
- for(const [ci,g] of tiles.entries()){if(ci)row.addSpacer(p.gap);const i=view.items[g.index],itemOpts=opts.filter(o=>o.itemId===i.id&&o.op.type==='action'),zone=actionZones(g.width,itemOpts.length);
+ for(const [ci,g] of tiles.entries()){if(ci)row.addSpacer(p.gap);const i=view.items[g.index],itemOpts=opts.filter(o=>o.itemId===i.id&&o.op.type==='action'),zone=actionZones(g.width,i.shortcuts.length);
  const tile=row.addStack();tile.size=new Size(g.width,g.height);tile.spacing=0;tile.cornerRadius=p.rows>=5?6:10;paintFill(tile,i,g.width,g.height);tile.setPadding(0,0,0,0);
- const primary=tile.addStack();primary.size=new Size(zone.primary,g.height);primary.layoutVertically();primary.spacing=0;primary.setPadding(3,6,3,4);primary.addSpacer();const balance='$'+money(i.R);txt(primary,i.shortcuts.some(a=>a.slot===1)?i.name:i.name+' · 未設定扣款',p.rows>=5?10:p.rows>=3?12:15,colors.text);txt(primary,balance,amountSize(balance,p.rows>=5?15:p.rows>=3?19:28,zone.primary),colors.text,true);primary.addSpacer();
+ const primary=tile.addStack();primary.size=new Size(zone.primary,g.height);primary.layoutVertically();primary.spacing=0;primary.setPadding(3,6,3,4);primary.addSpacer();const balance='$'+money(i.R);txt(primary,i.name,p.rows>=5?10:p.rows>=3?12:15,colors.text);txt(primary,balance,amountSize(balance,p.rows>=5?15:p.rows>=3?19:28,zone.primary),colors.text,true);primary.addSpacer();
  if(itemOpts[0])primary.setAction(i.name+' 主要扣款',{id:itemOpts[0].id});
- if(zone.secondary){const second=tile.addStack();second.size=new Size(zone.secondary,g.height);second.layoutVertically();second.spacing=0;second.setPadding(0,0,4,5);second.addSpacer();const corner=second.addStack();corner.addSpacer();txt(corner,'●',9,colors.text);second.setAction(i.name+' 小額扣款',{id:itemOpts[1].id})}
+ if(zone.secondary){const right=tile.addStack();right.size=new Size(zone.secondary,g.height);right.layoutVertically();right.spacing=0;right.setPadding(2,3,2,2);const top=right.addStack();top.addSpacer();const label='−'+money(-i.shortcuts[0].amount);txt(top,label,amountSize(label,11,zone.secondary),colors.text,true);right.addSpacer();const second=right.addStack();second.size=new Size(zone.secondary-5,Math.max(16,Math.min(30,g.height-17)));second.cornerRadius=7;second.borderWidth=1;second.borderColor=colors.text;second.backgroundColor=colors.secondary;second.centerAlignContent();second.addSpacer();txt(second,'−',p.rows>=5?14:19,colors.text,true);second.addSpacer();if(itemOpts[1])second.setAction(i.name+' 小額扣款',{id:itemOpts[1].id})}
  }}
  return w
 }

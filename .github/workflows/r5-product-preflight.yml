@@ -1,7 +1,7 @@
 name: R5 product Test admission preflight
 on:
   push:
-    branches: [feature/r5-product-test, feature/r5-use-chain, feature/r5-execution-identity]
+    branches: [feature/r5-product-test, feature/r5-use-chain, feature/r5-execution-identity, feature/r5-sf-symbol-identity]
     paths: ['src/r5-test/**', '.github/workflows/r5-product-preflight.yml']
 permissions:
   contents: read
@@ -25,4 +25,4 @@ jobs:
           node mw/native-replacement.test.cjs | tee /tmp/mw-native.log
           grep -F '6/6 native replacement cases' /tmp/mw-native.log
           node mw/admission.test.cjs | tee /tmp/mw-admission.log
-          grep -F '17/17 product admission cases' /tmp/mw-admission.log
+          grep -F '18/18 product admission cases' /tmp/mw-admission.log

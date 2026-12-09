@@ -1,5 +1,5 @@
 name: R5 bounded synthetic Test product publication
-# 1.6.2: automatic order by accumulation and direct cycle credit amount.
+# 1.7.0: flat single ledger transaction and minimal legacy adapter.
 on:
   push:
     branches: [develop]
@@ -13,13 +13,15 @@ jobs:
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Verify complete coherent R5 Test product
         working-directory: src/r5-test
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           set -euo pipefail
           node mw/cycle-engine.test.cjs
-          node --test mw/cycle-integration.test.cjs
+          node --test mw/cycle-integration.test.cjs mw/cycle-1.6.2-upgrade.test.cjs
           python3 build-cycle.py
           MW_BUILD_OUT=/tmp/mw-cycle-rebuild python3 build-cycle.py
           cmp built-cycle/MoneyWidget.js /tmp/mw-cycle-rebuild/MoneyWidget.js
@@ -48,5 +50,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 src/r5-test/stage-release.py --commit "$GITHUB_SHA" --version 1.6.2 --out /tmp/r5-stage
-          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage --tag moneywidget-scriptable-test-v1.6.2
+          python3 src/r5-test/stage-release.py --commit "$GITHUB_SHA" --version 1.7.0 --out /tmp/r5-stage
+          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage --tag moneywidget-scriptable-test-v1.7.0

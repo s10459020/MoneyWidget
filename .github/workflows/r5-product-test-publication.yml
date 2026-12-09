@@ -1,5 +1,5 @@
 name: R5 bounded synthetic Test product publication
-# 1.5.4: required primary debit, larger management UI, date formatter reuse.
+# 1.5.4: required primary debit, larger management UI, date formatter reuse; legacy fixture commits each generation.
 on:
   push:
     branches: [develop]

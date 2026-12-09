@@ -82,4 +82,4 @@ function nativeStore(context,compat={readMin:2,readMax:2,write:2}){
  return Object.freeze({health,prepare,read:use('read'),advance:use('advance'),transact:use('transact'),recover:use('recover')});
 }
 function nativeHealth(ctx){try{need(ctx&&ctx.component==='app'&&ctx.packageId===APP&&ctx.api===1&&ctx.readOnly===true,'HEALTH_CONTEXT');return nativeStore({appId:ctx.packageId,channel:ctx.channel,dataRoot:ctx.dataRoot},ctx.compat??{readMin:2,readMax:2,write:2}).health()}catch(e){return {healthy:false,compatible:false,error:String(e.message)}}}
-module.exports=Object.freeze({VERSION,SCHEMA,FILE,store,nativeStore,nativeHealth,legacyState,canonical,digest,compatible});
+module.exports=Object.freeze({VERSION,SCHEMA,FILE,store,nativeStore,nativeHealth,legacyState,canonical,digest,compatible,decodeEnvelope:decode});

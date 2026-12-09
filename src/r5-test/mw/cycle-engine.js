@@ -60,7 +60,7 @@ function validate(s){
  if(c.start===null)need(c.end===null&&c.P===0&&c.S===0,'UNKNOWN_PERIOD');else{parts(c.start);parts(c.end);need(c.start<=today&&safe(c.P)&&c.P>=0&&c.start<c.end&&(c.suspended===true||today<c.end&&c.end===occurrence(r,r.nextOccurrence)),'PERIOD_LINEAGE')}}
  for(const q of i.scheduled){need(keys(q,['id','date','amount']),'ONE_OFF');id(q.id,'q');parts(q.date);need(q.date>today&&positive(q.amount),'ONE_OFF')}
  }
- if(s.undo!==null){const u=s.undo;need(keys(u,['amount','id','itemId'])&&positive(u.amount)&&s.items.some(i=>i.id===u.itemId),'UNDO_STATE');id(u.id,'u');const c=item(s,u.itemId).cycle;need(!c||c.start===null||c.S>=u.amount,'UNDO_SPENT')}
+ if(s.undo!==null){const u=s.undo;need(keys(u,['amount','id','itemId',...(u.tracked!==undefined?['tracked']:[])])&&(u.tracked===undefined||u.tracked===false)&&positive(u.amount)&&s.items.some(i=>i.id===u.itemId),'UNDO_STATE');id(u.id,'u');const c=item(s,u.itemId).cycle;need(u.tracked===false?c?.suspended===true:!c||c.start===null||c.S>=u.amount,'UNDO_SPENT')}
  totals(s);return s;
 }
 function onceCredit(s,i,n){amount(n,'positive');i.R=add(i.R,n);if(!isComp(i))i.B=add(i.B,n);if(s.undo?.itemId===i.id)s.undo=null}
@@ -109,8 +109,8 @@ function apply(state,now,op){
  case 'credit':i=item(s,op.itemId);onceCredit(s,i,op.amount);break;
  case 'scheduleCredit':i=item(s,op.itemId);parts(op.date);need(op.date>today,'FUTURE_DATE_REQUIRED');resultId=nextId(s,'q');i.scheduled.push({id:resultId,date:op.date,amount:amount(op.amount,'positive')});break;
  case 'cancelCredit':i=item(s,op.itemId);need(op.confirmed===true&&i.scheduled.some(q=>q.id===op.creditId),'CREDIT_UNKNOWN');i.scheduled=i.scheduled.filter(q=>q.id!==op.creditId);break;
- case 'action':i=item(s,op.itemId);need(i.revision===op.revision&&i.shortcuts.some(a=>a.slot===1),'STALE_ACTION');{const a=derivedActions(i).find(x=>x.id===op.actionId);need(a,'ACTION_UNKNOWN');i.R=add(i.R,a.amount);if(i.cycle&&i.cycle.start!==null)i.cycle.S=add(i.cycle.S,-a.amount);s.undo={id:nextId(s,'u'),itemId:i.id,amount:-a.amount}}break;
- case 'undo':i=item(s,op.itemId);need(i.revision===op.revision&&s.undo?.itemId===i.id&&s.undo.id===op.undoId,'UNDO_UNAVAILABLE');i.R=add(i.R,s.undo.amount);if(i.cycle&&i.cycle.start!==null)i.cycle.S=add(i.cycle.S,-s.undo.amount);s.undo=null;break;
+ case 'action':i=item(s,op.itemId);need(i.revision===op.revision&&i.shortcuts.some(a=>a.slot===1),'STALE_ACTION');{const a=derivedActions(i).find(x=>x.id===op.actionId);need(a,'ACTION_UNKNOWN');i.R=add(i.R,a.amount);if(i.cycle&&i.cycle.start!==null&&!i.cycle.suspended)i.cycle.S=add(i.cycle.S,-a.amount);s.undo={id:nextId(s,'u'),itemId:i.id,amount:-a.amount,...(i.cycle?.suspended?{tracked:false}:{})}}break;
+ case 'undo':i=item(s,op.itemId);need(i.revision===op.revision&&s.undo?.itemId===i.id&&s.undo.id===op.undoId,'UNDO_UNAVAILABLE');i.R=add(i.R,s.undo.amount);if(i.cycle&&i.cycle.start!==null&&s.undo.tracked!==false)i.cycle.S=add(i.cycle.S,-s.undo.amount);s.undo=null;break;
  case 'deleteItem':i=item(s,op.itemId);need(op.confirmed===true,'DELETE_CONFIRM');need(!referenced(s,i.id),'COMPENSATION_IN_USE');s.items=s.items.filter(x=>x.id!==i.id);if(s.undo?.itemId===i.id)s.undo=null;break;
  default:fail('OP_UNKNOWN')
  }

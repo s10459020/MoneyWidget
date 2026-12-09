@@ -5,7 +5,7 @@ import argparse, hashlib, json, os, pathlib, subprocess, urllib.request, urllib.
 P=pathlib.Path
 q=argparse.ArgumentParser();q.add_argument('--repo',required=True);q.add_argument('--commit',required=True);q.add_argument('--dir',required=True,type=P);q.add_argument('--tag',required=True);a=q.parse_args()
 repo=a.repo;sha=a.commit;tag=a.tag;d=a.dir
-allowed={'s10459020/SAM':(1483096369,{'sam-scriptable-test-v0.4.1':('sam','SAM.js','0.4.1'),'installer-component-test-v1.0.1':('installer','Installer.js','1.0.1')}),'s10459020/MoneyWidget':(1481589629,{'moneywidget-scriptable-test-v1.8.8':('moneywidget','MoneyWidget.js','1.8.8')})}
+allowed={'s10459020/SAM':(1483096369,{'sam-scriptable-test-v0.4.1':('sam','SAM.js','0.4.1'),'installer-component-test-v1.0.1':('installer','Installer.js','1.0.1')}),'s10459020/MoneyWidget':(1481589629,{'moneywidget-scriptable-test-v1.8.9':('moneywidget','MoneyWidget.js','1.8.9')})}
 assert os.environ.get('GITHUB_REPOSITORY')==repo and os.environ.get('GITHUB_REF')=='refs/heads/develop' and os.environ.get('GITHUB_SHA')==sha
 assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()==sha
 repoid,tags=allowed[repo];ident,name,ver=tags[tag];api='repos/'+repo

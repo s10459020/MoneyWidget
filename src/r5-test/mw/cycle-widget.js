@@ -3,15 +3,37 @@ const E=require('./cycle-engine');
 const need=(x,m)=>{if(!x)throw Error(m)};
 const money=n=>{const a=String(Math.abs(n)).padStart(3,'0');return(n<0?'-':'')+a.slice(0,-2).replace(/\B(?=(\d{3})+(?!\d))/g,',')+(a.endsWith('00')?'':'.'+a.slice(-2))};
 // IDs bind the displayed operation to this exact build, generation, item revision and action.
-function actionID(snap,entryId,kind,i,a){return ['mw1812',entryId,snap.generation,kind,i.id,i.revision,a].join(':')}
+function actionID(snap,entryId,kind,i,a){return ['mw190',entryId,snap.generation,kind,i.id,i.revision,a].join(':')}
 function choices(snap,entryId){if(snap.state.schemaVersion!==3)return [];need(/^[a-f0-9]{64}$/.test(entryId),'MW_ENTRY_ID');const out=[];for(const i of snap.view.items)for(const a of i.shortcuts)out.push({id:actionID(snap,entryId,'debit',i,a.id),label:a.slot===1?'主要扣款':'小額扣款',itemId:i.id,op:{type:'action',itemId:i.id,revision:i.revision,actionId:a.id}});const u=snap.state.undo;if(u){const i=snap.state.items.find(x=>x.id===u.itemId);need(i,'UNDO_STATE');out.push({id:actionID(snap,entryId,'undo',i,u.id),label:'復原',op:{type:'undo',itemId:i.id,revision:i.revision,undoId:u.id}})}return out}
 function currentDay(snap){return snap.date===E.localDate(snap.state.lastTime,snap.state.timeZone)}
 function resolveAction(snap,entryId,action){need(action&&typeof action.id==='string'&&action.id.length<=256&&action.isOn===undefined,'WIDGET_ACTION');need(currentDay(snap),'STALE_FORM_DATE');const selected=choices(snap,entryId).find(c=>c.id===action.id);need(selected,'STALE_WIDGET_ACTION');return selected.op}
-function refreshID(entryId){need(/^[a-f0-9]{64}$/.test(entryId),'MW_ENTRY_ID');return 'mw1812:'+entryId+':refresh'}
+function refreshID(entryId){need(/^[a-f0-9]{64}$/.test(entryId),'MW_ENTRY_ID');return 'mw190:'+entryId+':refresh'}
 function isRefresh(entryId,action){return !!action&&action.isOn===undefined&&action.id===refreshID(entryId)}
 function runAction(session,entryId,action){if(isRefresh(entryId,action))return {status:'REFRESHED',snapshot:session.snapshot()};return session.commitResolved(snap=>resolveAction(snap,entryId,action))}
-// Point budgets estimate the large Widget frame from screen size; no native frame measurement.
-function layoutPlan(count,screenWidth=390){need(Number.isInteger(count)&&count>=0&&count<=12,'WIDGET_COUNT');const sw=Number.isFinite(screenWidth)?screenWidth:390,compact=sw<380,wide=sw>=420,width=compact?292:wide?348:320,height=compact?300:wide?356:330,pad=count>=9?4:8,head=44,gap=count>=9?2:count>=5?4:6,inner=width-2*pad,cols=count<=2?1:2,rows=Math.ceil(count/cols),row=rows?Math.floor((height-2*pad-head-gap-(rows-1)*gap)/rows):0;let index=0;const tiles=Array.from({length:rows},(_,r)=>{const n=cols===1||r===0&&count%2===1?1:2,w=Math.floor((inner-(n-1)*gap)/n);return Array.from({length:n},()=>({index:index++,width:w,height:row}))});return {width,height,pad,head,gap,inner,cols,rows,row,tiles}}
+// Single geometry authority in points. Device dimensions estimate the large widget frame;
+// actual iOS margins are absorbed by symmetric native spacers, not guessed per item.
+function layoutPlan(count,screenWidth=390){
+ need(Number.isInteger(count)&&count>=0&&count<=12,'WIDGET_COUNT');
+ const sw=Number.isFinite(screenWidth)?screenWidth:390,compact=sw<380,wide=sw>=420;
+ const width=compact?292:wide?348:320,height=compact?300:wide?356:330,pad=count>=9?4:8,head=44,gap=count>=9?2:count>=5?4:6,inner=width-2*pad,cols=count<=2?1:2,rows=Math.ceil(count/cols),row=rows?Math.floor((height-2*pad-head-gap-(rows-1)*gap)/rows):0;
+ const dense=rows>=5,small=rows>=3;
+ const fonts={name:dense?10:small?11:count<=2?14:12,balance:dense?14:small?17:count<=2?24:19,debit:dense?9:11,marker:dense?10:small?13:16,secondary:dense?14:19,total:23,status:9,undo:33};
+ const box=(x,y,width,height)=>({x,y,width,height});
+ const header={ring:box(0,0,44,44),info:box(50,0,inner-100,44),total:box(50,3,inner-100,26),status:box(50,29,inner-100,12),undo:box(inner-44,0,44,44),gap:6};
+ let index=0;
+ const tiles=Array.from({length:rows},(_,r)=>{
+  const n=cols===1||r===0&&count%2===1?1:2,w=(inner-(n-1)*gap)/n;
+  return Array.from({length:n},(_,c)=>{
+   const x=c*(w+gap),y=head+gap+r*(row+gap),inset=4,markerW=18,markerGap=3,opW=44,primaryW=w-opW;
+   const nameH=fonts.name+3,balanceH=fonts.balance+4,lineGap=1,infoH=nameH+lineGap+balanceH,infoY=Math.floor((row-infoH)/2),infoX=inset+markerW+markerGap,infoW=primaryW-infoX-inset;
+   const debitH=fonts.debit+3,button=Math.min(34,row-2*3-debitH-1),debitY=3,buttonY=row-3-button;
+   need(infoY>=0&&infoW>=1&&button>=20&&buttonY>=debitY+debitH,'LAYOUT_GEOMETRY');
+   const primary=box(0,0,primaryW,row),marker=box(inset,infoY,markerW,infoH),info=box(infoX,infoY,infoW,infoH),name=box(infoX,infoY,infoW,nameH),balance=box(infoX,infoY+nameH+lineGap,infoW,balanceH),operation=box(primaryW,0,opW,row),debit=box(primaryW,debitY,opW,debitH),secondary=box(primaryW,buttonY,opW,button),circle=box(primaryW+(opW-button)/2,buttonY,button,button);
+   return {index:index++,x,y,width:w,height:row,primary,marker,info,name,balance,operation,debit,secondary,circle,radius:dense?6:10};
+  })
+ });
+ return {width,height,pad,head,gap,inner,cols,rows,row,fonts,header,tiles};
+}
 // Asset overview: all net balances divided by configured recurring credits, including future appointments.
 function overviewFill(snapshot){const base=snapshot.state.items.reduce((n,i)=>n+(i.compensation===true?0n:BigInt(i.rules[0].amount)),0n);const R=BigInt(snapshot.view.total.R);return base===0n||R<=0n?0:R>=base?1:Number(R)/Number(base)}
 // Neutral opaque balance track/fill; markers never affect fill width.
@@ -24,7 +46,6 @@ function paintStyle(i,dark){
  const warning=severity[status]??0,appearance=dark?'dark':'light',[base,fill]=neutral[appearance],border=warning?warningColors[status]:null;
  return {fraction:Math.max(0,Math.min(1,i.fill)),base,fill,marker:warning?'▲':'●',markerColor:border??(category[i.type]??category.accumulate)[appearance],border,borderWidth:warning?warning+1:0};
 }
-function actionZones(width,count){need(Number.isInteger(count)&&count>=0&&count<=2,'ACTION_COUNT');const secondary=count===2?Math.min(width-50,Math.max(44,Math.round(width*.20))):0;return {primary:width-secondary,secondary}}
 function makeWidget(snapshot,{ListWidget,Color,Font,Size,Rect,Point,Path,DrawContext,LinearGradient,entryId,Device},message='隔離測試 · 直接扣款',options={}){
  const w=new ListWidget(),screen=Device&&typeof Device.screenSize==='function'?Device.screenSize():null,p=layoutPlan(snapshot?snapshot.view.items.length:0,screen?Math.min(screen.width,screen.height):390);
  // Native dynamic colors resolve at presentation; Device appearance is unsupported in widgets.
@@ -33,26 +54,46 @@ function makeWidget(snapshot,{ListWidget,Color,Font,Size,Rect,Point,Path,DrawCon
  w.backgroundColor=colors.bg;w.spacing=0;w.setPadding(p.pad,p.pad,p.pad,p.pad);w.refreshAfterDate=new Date(Date.now()+5*60*1000);
  const fonts=new Map();const font=(n,bold=false)=>{const k=n+':'+bold;if(!fonts.has(k))fonts.set(k,bold&&typeof Font.semiboldSystemFont==='function'?Font.semiboldSystemFont(n):Font.systemFont(n));return fonts.get(k)};
  const txt=(s,v,n,c=colors.text,bold=false)=>{const t=s.addText(v);t.font=font(n,bold);t.textColor=c;t.lineLimit=1;t.minimumScaleFactor=.55;return t};
- const amountSize=(s,max,width)=>Math.max(9,Math.min(max,Math.floor((width-8)/(Math.max(4,s.length)*.57))));
+ // Explicit line boxes isolate glyph widths and reserve a fixed baseline band.
+ const fixed=(parent,b,vertical=false)=>{const st=parent.addStack();st.size=new Size(b.width,b.height);st.spacing=0;st.setPadding(0,0,0,0);if(vertical)st.layoutVertically();else st.centerAlignContent();return st};
+ const line=(parent,b,value,size,c,bold=false,align='left')=>{const st=fixed(parent,b);if(value!==null){if(align!=='left')st.addSpacer();const text=txt(st,value,size,c,bold);if(align==='left'&&typeof text.leftAlignText==='function')text.leftAlignText();if(align==='right'&&typeof text.rightAlignText==='function')text.rightAlignText();if(align!=='right')st.addSpacer()}return st};
+ const circleButton=(parent,b,glyph,size,c)=>{const st=fixed(parent,b);st.cornerRadius=b.width/2;st.backgroundColor=colors.secondary;st.borderColor=colors.outline;st.borderWidth=1;st.addSpacer();txt(st,glyph,size,c,true);st.addSpacer();return st};
  // Native gradient with coincident stops preserves the exact full-card balance boundary.
  const paintFill=(tile,light,dark)=>{const f=light.fraction,base=color(light.base,dark.base),fill=color(light.fill,dark.fill);tile.borderColor=light.border?new Color(light.border):colors.outline;tile.borderWidth=light.borderWidth||1;if(f===0||f===1){tile.backgroundColor=f===0?base:fill;return}const gradient=new LinearGradient();gradient.startPoint=new Point(0,.5);gradient.endPoint=new Point(1,.5);gradient.colors=[fill,fill,base,base];gradient.locations=[0,f,f,1];tile.backgroundGradient=gradient};
 
  const ringImage=(parent,f)=>{if(typeof parent.addProgress==='function'){const a=parent.addProgress(f*100,{style:'circular',progressColor:colors.ring,trackColor:colors.track,thickness:4});a.size=new Size(36,36);return}const d=new DrawContext();d.size=new Size(36,36);d.opaque=false;d.respectScreenScale=false;d.setStrokeColor(new Color('#77777a'));d.setLineWidth(4);d.strokeEllipse(new Rect(3,3,30,30));if(f>0){const path=new Path(),pts=[],n=Math.max(2,Math.ceil(f*40));for(let k=0;k<=n;k++){const a=-Math.PI/2+Math.PI*2*f*k/n;pts.push(new Point(18+15*Math.cos(a),18+15*Math.sin(a)))}path.addLines(pts);d.addPath(path);d.setStrokeColor(new Color('#6996b5'));d.strokePath()}parent.addImage(d.getImage()).imageSize=new Size(36,36)};
- if(snapshot?.state.schemaVersion===2){snapshot=null;message='開啟 App 或刷新帳本';options={...options,retry:true}}if(!snapshot){txt(w,'MoneyWidget · 測試',15);w.addSpacer();txt(w,message,12);if(options.retry){w.addSpacer(8);const retry=w.addStack();retry.size=new Size(0,44);retry.centerAlignContent();retry.addSpacer();txt(retry,'↻  重新整理',14,colors.text,true);retry.addSpacer();if(typeof retry.setAction==='function')retry.setAction('重新整理',{id:refreshID(entryId)})}return w}
- // Center one fixed-width content column inside the actual native widget width. Equal flexible spacers absorb the remaining space.
+ // All normal, empty and error views use the same centered content column.
  const frame=w.addStack();frame.spacing=0;frame.setPadding(0,0,0,0);frame.addSpacer();const content=frame.addStack();content.layoutVertically();content.size=new Size(p.inner,0);content.spacing=0;content.setPadding(0,0,0,0);frame.addSpacer();
- const view=snapshot.view,head=content.addStack();head.size=new Size(p.inner,p.head);head.centerAlignContent();head.spacing=0;
- const ring=head.addStack();ring.size=new Size(44,44);ring.centerAlignContent();ring.addSpacer();ringImage(ring,overviewFill(snapshot));ring.addSpacer();const native=typeof ring.setAction==='function',day=currentDay(snapshot);if(native)ring.setAction('重新整理總覽',{id:refreshID(entryId)});head.addSpacer(6);
- const info=head.addStack();info.size=new Size(p.inner-100,0);info.layoutVertically();info.spacing=0;const total='$'+money(view.total.R);txt(info,total,amountSize(total,23,p.inner-100),colors.text,true);txt(info,options.holdActions?message:!native?'需新版 Scriptable · 唯讀':!day?'跨日 · 點圓環結算':message,9,colors.muted);head.addSpacer(6);
- const opts=native&&day&&!options.holdActions?choices(snapshot,entryId):[],undo=opts.find(o=>o.op.type==='undo'),u=head.addStack();u.size=new Size(44,44);u.cornerRadius=22;u.backgroundColor=colors.secondary;u.borderColor=colors.outline;u.borderWidth=1;u.centerAlignContent();u.addSpacer();txt(u,'↶',33,undo?colors.secondaryText:colors.muted,true);u.addSpacer();if(undo)u.setAction('復原最近扣款',{id:undo.id});content.addSpacer(p.gap);
- if(!view.items.length){txt(content,'尚無預算項目',16);content.addSpacer(5);txt(content,'開啟 MoneyWidget 新增',12,colors.muted);return w}
- for(const [ri,tiles] of p.tiles.entries()){if(ri)content.addSpacer(p.gap);const row=content.addStack();row.spacing=0;row.size=new Size(p.inner,p.row);
- for(const [ci,g] of tiles.entries()){if(ci)row.addSpacer(p.gap);const i=view.items[g.index],itemOpts=opts.filter(o=>o.itemId===i.id&&o.op.type==='action'),zone=actionZones(g.width,i.shortcuts.length);
- const tile=row.addStack();tile.size=new Size(g.width,g.height);tile.spacing=0;tile.cornerRadius=p.rows>=5?6:10;const style=paintStyle(i,false),darkStyle=paintStyle(i,true);paintFill(tile,style,darkStyle);tile.setPadding(0,0,0,0);
- const primary=tile.addStack();primary.size=new Size(zone.primary,g.height);primary.centerAlignContent();primary.spacing=0;primary.setPadding(3,4,3,3);const markerSize=p.rows>=5?10:p.rows>=3?15:18;txt(primary,style.marker,markerSize,color(style.markerColor,darkStyle.markerColor),true);primary.addSpacer(3);const itemInfo=primary.addStack();itemInfo.layoutVertically();itemInfo.spacing=0;const balance='$'+money(i.R);txt(itemInfo,i.name,p.rows>=5?10:p.rows>=3?12:15,colors.text);txt(itemInfo,balance,amountSize(balance,p.rows>=5?15:p.rows>=3?19:28,zone.primary-markerSize-4),colors.text,true);
- if(itemOpts[0])primary.setAction(i.name+' 主要扣款',{id:itemOpts[0].id});
- if(zone.secondary){const right=tile.addStack();right.size=new Size(zone.secondary,g.height);right.layoutVertically();right.spacing=0;right.setPadding(2,0,2,0);const top=right.addStack();top.setPadding(0,3,0,2);top.addSpacer();const label='−'+money(-i.shortcuts[0].amount);txt(top,label,amountSize(label,11,zone.secondary),colors.text,true);right.addSpacer();const second=right.addStack(),diameter=Math.min(zone.secondary,Math.max(20,Math.min(34,g.height-17)));second.size=new Size(zone.secondary,diameter);second.centerAlignContent();second.addSpacer();const circle=second.addStack();circle.size=new Size(diameter,diameter);circle.cornerRadius=diameter/2;circle.backgroundColor=colors.secondary;circle.borderColor=colors.outline;circle.borderWidth=1;circle.centerAlignContent();circle.addSpacer();txt(circle,'−',p.rows>=5?14:19,colors.secondaryText,true);circle.addSpacer();second.addSpacer();if(itemOpts[1])second.setAction(i.name+' 小額扣款',{id:itemOpts[1].id})}
+ if(snapshot?.state.schemaVersion===2){snapshot=null;message='開啟 App 或刷新帳本';options={...options,retry:true}}
+ if(!snapshot){line(content,{width:p.inner,height:24},'MoneyWidget · 測試',15,colors.text,true);content.addSpacer();line(content,{width:p.inner,height:24},message,12,colors.muted);if(options.retry){content.addSpacer(8);const retry=line(content,{width:p.inner,height:p.head},'↻  重新整理',14,colors.text,true,'center');if(typeof retry.setAction==='function')retry.setAction('重新整理',{id:refreshID(entryId)})}return w}
+ const view=snapshot.view,h=p.header,F=p.fonts,head=fixed(content,{width:p.inner,height:p.head});
+ const ring=fixed(head,h.ring);ring.addSpacer();ringImage(ring,overviewFill(snapshot));ring.addSpacer();const native=typeof ring.setAction==='function',day=currentDay(snapshot);if(native)ring.setAction('重新整理總覽',{id:refreshID(entryId)});head.addSpacer(h.gap);
+ const info=fixed(head,h.info,true);info.addSpacer(h.total.y);line(info,h.total,'$'+money(view.total.R),F.total,colors.text,true);line(info,h.status,options.holdActions?message:!native?'需新版 Scriptable · 唯讀':!day?'跨日 · 點圓環結算':message,F.status,colors.muted);info.addSpacer(h.info.height-h.status.y-h.status.height);head.addSpacer(h.gap);
+ const opts=native&&day&&!options.holdActions?choices(snapshot,entryId):[],undo=opts.find(o=>o.op.type==='undo'),u=circleButton(head,h.undo,'↶',F.undo,undo?colors.secondaryText:colors.muted);if(undo)u.setAction('復原最近扣款',{id:undo.id});content.addSpacer(p.gap);
+ if(!view.items.length){line(content,{width:p.inner,height:24},'尚無預算項目',16,colors.text);content.addSpacer(5);line(content,{width:p.inner,height:20},'開啟 MoneyWidget 新增',12,colors.muted);return w}
+ for(const [ri,tiles] of p.tiles.entries()){if(ri)content.addSpacer(p.gap);const row=fixed(content,{width:p.inner,height:p.row});
+ for(const [ci,g] of tiles.entries()){if(ci)row.addSpacer(p.gap);const i=view.items[g.index],itemOpts=opts.filter(o=>o.itemId===i.id&&o.op.type==='action'),style=paintStyle(i,false),darkStyle=paintStyle(i,true);
+ const tile=fixed(row,g);tile.cornerRadius=g.radius;paintFill(tile,style,darkStyle);
+ const primary=fixed(tile,g.primary);primary.addSpacer(g.marker.x);
+ line(primary,g.marker,style.marker,F.marker,color(style.markerColor,darkStyle.markerColor),true,'center');
+ primary.addSpacer(g.info.x-g.marker.x-g.marker.width);
+ const itemInfo=fixed(primary,g.info,true);
+ line(itemInfo,g.name,i.name,F.name,colors.text);
+ itemInfo.addSpacer(g.balance.y-g.name.y-g.name.height);
+ line(itemInfo,g.balance,'$'+money(i.R),F.balance,colors.text,true);
+ primary.addSpacer(g.primary.width-g.info.x-g.info.width);
+ // The right column always exists; no shortcut can move the marker or either text line.
+ const right=fixed(tile,g.operation,true);
+ right.addSpacer(g.debit.y);
+ line(right,g.debit,i.shortcuts.length?'−'+money(-i.shortcuts[0].amount):null,F.debit,colors.muted,true,'center');
+ right.addSpacer(g.secondary.y-g.debit.y-g.debit.height);
+ const second=fixed(right,g.secondary);
+ if(i.shortcuts.length===2){second.addSpacer();circleButton(second,g.circle,'−',F.secondary,colors.secondaryText);second.addSpacer();if(itemOpts[1])second.setAction(i.name+' 小額扣款',{id:itemOpts[1].id})}
+ right.addSpacer(g.height-g.secondary.y-g.secondary.height);
+ // One shortcut retains the whole-card tap target; two shortcuts have disjoint primary/secondary zones.
+ if(itemOpts[0])(i.shortcuts.length===2?primary:tile).setAction(i.name+' 主要扣款',{id:itemOpts[0].id});
  }}
+
  return w
 }
-module.exports={makeWidget,choices,resolveAction,runAction,currentDay,money,layoutPlan,refreshID,isRefresh,actionZones,paintStyle,overviewFill};
+module.exports={makeWidget,choices,resolveAction,runAction,currentDay,money,layoutPlan,refreshID,isRefresh,paintStyle,overviewFill};

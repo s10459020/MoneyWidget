@@ -1,5 +1,5 @@
 name: R5 bounded synthetic Test product publication
-# 1.9.0: unified geometry and fixed alignment, one candidate verification, exact tested artifact.
+# 1.9.1: fixed-aspect native symbols, one candidate verification, exact tested artifact.
 on:
   push:
     branches: [develop, 'fix/**', 'feature/**']
@@ -23,7 +23,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node mw/cycle-engine.test.cjs
           node --test mw/cycle-integration.test.cjs mw/cycle-1.6.2-upgrade.test.cjs
-          python3 stage-release.py --commit "$GITHUB_SHA" --version 1.9.0 --out /tmp/r5-stage
+          python3 stage-release.py --commit "$GITHUB_SHA" --version 1.9.1 --out /tmp/r5-stage
           mkdir -p built-cycle
           cp /tmp/r5-stage/MoneyWidget.js built-cycle/MoneyWidget.js
           node --test mw/cycle-bundle.test.cjs
@@ -60,4 +60,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage --tag moneywidget-scriptable-test-v1.9.0
+          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage --tag moneywidget-scriptable-test-v1.9.1

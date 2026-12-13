@@ -33,7 +33,7 @@ function newRule(s,i,r,now,old){const v=spec(r);const rev=old?add(old.revision,1
 function ratio(R,B){amount(R);need(safe(B)&&B>=0,'BASELINE');const raw=B===0?null:R/B;return {R,B,ratio:raw,fill:B===0?(R>0?1:0):Math.max(0,Math.min(1,raw))};}
 function totals(s){let R=0,B=0;for(const i of s.items){R=add(R,i.R);if(!isComp(i))B=add(B,i.B);}return ratio(R,B);}
 
-// Candidate schema 3. Actual available funds and periodic spending are independent.
+// Candidate schema 4. Actual available funds, cycle spend and the bounded event ledger are independent.
 const V2=require('./legacy-reader');
 const keys=(o,ks)=>o&&typeof o==='object'&&Object.keys(o).sort().join('|')===ks.slice().sort().join('|');
 const days=(a,b)=>(date(...parts(b))-date(...parts(a)))/DAY;

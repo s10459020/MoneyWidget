@@ -64,7 +64,7 @@ test('built widget preserves remaining fill and amount text when proportion and 
 
 test('Widget spending total opens the App statistics section using Scriptable URL parameters',()=>fixture(false,async({run,time})=>{
  let r=await run(app,{},[{kind:'addItem',fields:form,generation:1}]);assert.equal(r.results[0].ok,true);
- time(due);r=await run(widget);const primary=walk(r.widget).find(n=>n.action?.label.endsWith('主要扣款'));assert(primary);
+ time(due);r=await run(widget);const refresh=walk(r.widget).find(n=>n.action?.label==='重新整理總覽');assert(refresh);r=await run(widget,{widgetAction:{id:refresh.action.id}});const primary=walk(r.widget).find(n=>n.action?.label.endsWith('主要扣款'));assert(primary);
  r=await run(widget,{widgetAction:{id:primary.action.id}});r=await run(widget);
  const target=walk(r.widget).find(n=>n.url);assert(target);assert.equal(target.url,'scriptable:///run/MoneyWidget?page=statistics');
  assert(walk(r.widget).some(n=>n.text==='$1,100'));assert.equal(walk(r.widget).filter(n=>n.action).length,4);

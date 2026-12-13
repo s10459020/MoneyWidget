@@ -39,36 +39,33 @@ function layoutPlan(count,screenWidth=390){
 // Asset overview: all net balances divided by configured recurring credits, including future appointments.
 function overviewFill(snapshot){const base=snapshot.state.items.reduce((n,i)=>n+(i.compensation===true?0n:BigInt(i.rules[0].amount)),0n);const R=BigInt(snapshot.view.total.R);return base===0n||R<=0n?0:R>=base?1:Number(R)/Number(base)}
 function daysBetween(from,to){return Math.round((Date.parse(to+'T00:00:00Z')-Date.parse(from+'T00:00:00Z'))/86400000)}
-// Estimate the selected window's planned funding from the latest recurring rules,
-// then subtract actual, non-reversed debit events. This is a rough planning figure,
-// not a reconstruction of historical settings or exact occurrence settlement.
+function addDays(day,n){const t=Date.parse(day+'T00:00:00Z')+n*86400000;need(Number.isFinite(t),'PERIOD_WINDOW');return new Date(t).toISOString().slice(0,10)}
+function firstOccurrenceOnOrAfter(r,from){
+ let k=r.nextOccurrence,d=E.occurrence(r,k);if(d===null||d>=from)return d===null?null:k;
+ const delta=daysBetween(d,from);let jump=0;
+ if(r.unit==='day'||r.unit==='week')jump=Math.floor(delta/(r.every*(r.unit==='week'?7:1)));
+ else{const [y,m]=d.split('-').map(Number),[Y,M]=from.split('-').map(Number),units=r.unit==='month'?(Y-y)*12+M-m:Y-y;jump=Math.floor(units/r.every)}
+ k+=jump;d=E.occurrence(r,k);while(d!==null&&d<from){k++;d=E.occurrence(r,k)}return d===null?null:k;
+}
+// Forecast = all balances already in the ledger + credits still scheduled in the selected
+// forward window. Expenses are already reflected in R, so never subtract the spend ledger
+// again. Compensation transfers only move existing balances and are not new income.
 function periodRemaining(snapshot,stats=E.statistics(snapshot.state,snapshot.date)){
- const windowDays=daysBetween(stats.from,stats.to);need(windowDays>0,'PERIOD_WINDOW');
- const monthFactor={day:[16,487],month:[1,1],year:[12,1],custom:[windowDays*16,487]}[stats.period];
- const yearFactor={day:[4,1461],month:[1,12],year:[1,1],custom:[windowDays*4,1461]}[stats.period];
- let budget=0n;
- const rounded=(n,d)=>(n+d/2n)/d;
+ const from=snapshot.date,to=stats.period==='custom'?addDays(from,stats.days):stats.to;need(to>from,'PERIOD_WINDOW');
+ const current=BigInt(snapshot.view.total.R);let upcoming=0n,occurrences=0;
  for(const i of snapshot.state.items){
-  if(i.compensation===true)continue;
-  const r=i.rules?.[0];if(!r||r.amount<=0)continue;
-  const activeFrom=r.startsOn&&r.startsOn>stats.from?r.startsOn:stats.from;
-  const activeDays=Math.max(0,daysBetween(activeFrom,stats.to));if(!activeDays)continue;
-  const amount=BigInt(r.amount),every=BigInt(r.every),active=BigInt(activeDays),span=BigInt(windowDays);
-  let numerator,denominator;
-  if(r.unit==='day'||r.unit==='week'){
-   numerator=amount*active;
-   denominator=every*BigInt(r.unit==='week'?7:1);
-  }else{
-   const [factorN,factorD]=r.unit==='month'?monthFactor:yearFactor;
-   numerator=amount*active*BigInt(factorN);
-   denominator=span*every*BigInt(factorD);
+  const r=i.rules?.[0];
+  if(r&&r.amount>0){
+   let k=firstOccurrenceOnOrAfter(r,from);
+   while(k!==null){const date=E.occurrence(r,k);if(date===null||date>=to)break;upcoming+=BigInt(r.amount);occurrences++;need(occurrences<=E.MAX_EVENTS,'PROJECTION_LIMIT');k++}
   }
-  budget+=rounded(numerator,denominator);
+  for(const q of i.scheduled??[])if(q.date>=from&&q.date<to)upcoming+=BigInt(q.amount);
  }
- const remaining=budget-BigInt(stats.total);
- need(budget<=BigInt(Number.MAX_SAFE_INTEGER)&&remaining<=BigInt(Number.MAX_SAFE_INTEGER)&&remaining>=BigInt(Number.MIN_SAFE_INTEGER),'PERIOD_BUDGET_OVERFLOW');
- const label=stats.period==='day'?'今日剩餘':stats.period==='month'?'本月剩餘':stats.period==='year'?'今年剩餘':'近'+stats.days+'日剩餘';
- return {budget:Number(budget),spent:stats.total,remaining:Number(remaining),label};
+ const total=current+upcoming,limit=BigInt(Number.MAX_SAFE_INTEGER);
+ need(current<=limit&&current>=-limit&&upcoming<=limit&&total<=limit&&total>=-limit,'PERIOD_BUDGET_OVERFLOW');
+ const label=stats.period==='day'?'今日預估可用':stats.period==='month'?'本月預估可用':stats.period==='year'?'今年預估可用':'未來'+stats.days+'日預估可用';
+ const breakdown='帳上 $'+money(Number(current))+' + 待入帳 $'+money(Number(upcoming));
+ return {current:Number(current),upcoming:Number(upcoming),remaining:Number(total),label,breakdown,from,to};
 }
 // Neutral opaque balance track/fill; markers never affect fill width.
 const neutral=Object.freeze({light:['#e8e8ea','#c7c7cb'],dark:['#303032','#202022']});
@@ -106,7 +103,7 @@ function makeWidget(snapshot,{ListWidget,Color,Font,Size,Rect,Point,Path,DrawCon
  if(!snapshot){line(content,{width:p.inner,height:24},'MoneyWidget · 測試',15,colors.text,true);content.addSpacer();line(content,{width:p.inner,height:24},message,12,colors.muted);if(options.retry){content.addSpacer(8);const retry=fixed(content,{width:p.inner,height:p.head});retry.addSpacer();const retryIcon=fixed(retry,{width:p.icons.refresh,height:p.icons.refresh});icon(retryIcon,{width:p.icons.refresh,height:p.icons.refresh},'arrow.clockwise',p.icons.refresh,colors.text);retry.addSpacer(6);txt(retry,'重新整理',14,colors.text,true);retry.addSpacer();if(typeof retry.setAction==='function')retry.setAction('重新整理',{id:refreshID(entryId)})}return w}
  const view=snapshot.view,h=p.header,F=p.fonts,head=fixed(content,{width:p.inner,height:p.head});
  const ring=fixed(head,h.ring);ring.addSpacer();ringImage(ring,overviewFill(snapshot));ring.addSpacer();const native=typeof ring.setAction==='function',day=currentDay(snapshot);if(native)ring.setAction('重新整理總覽',{id:refreshID(entryId)});head.addSpacer(h.gap);
- const info=fixed(head,h.info,true),stats=E.statistics(snapshot.state,snapshot.date),summary=periodRemaining(snapshot,stats);line(info,h.period,summary.label,F.status,colors.muted);info.addSpacer(h.total.y-h.period.y-h.period.height);const totalLine=line(info,h.total,'$'+money(summary.remaining),F.total,colors.text,true),target=appURL(URLScheme);if(target)totalLine.url=target;info.addSpacer(h.status.y-h.total.y-h.total.height);line(info,h.status,options.holdActions?message:!native?'需新版 Scriptable · 唯讀':!day?'跨日 · 點圓環結算':message,F.status,colors.muted);info.addSpacer(h.info.height-h.status.y-h.status.height);head.addSpacer(h.gap);
+ const info=fixed(head,h.info,true),stats=E.statistics(snapshot.state,snapshot.date),summary=periodRemaining(snapshot,stats);line(info,h.period,summary.label,F.status,colors.muted);info.addSpacer(h.total.y-h.period.y-h.period.height);const totalLine=line(info,h.total,'$'+money(summary.remaining),F.total,colors.text,true),target=appURL(URLScheme);if(target)totalLine.url=target;info.addSpacer(h.status.y-h.total.y-h.total.height);const statusText=options.holdActions?message:!native?'需新版 Scriptable · 唯讀':!day?'跨日 · 點圓環結算':summary.breakdown;line(info,h.status,statusText,F.status,colors.muted);info.addSpacer(h.info.height-h.status.y-h.status.height);head.addSpacer(h.gap);
  const opts=native&&day&&!options.holdActions?choices(snapshot,entryId):[],undo=opts.find(o=>o.op.type==='undo'),u=circleButton(head,h.undo,'arrow.uturn.left',p.icons.undo,undo?colors.secondaryText:colors.muted);if(undo)u.setAction('復原最近扣款',{id:undo.id});content.addSpacer(p.gap);
  if(!view.items.length){line(content,{width:p.inner,height:24},'尚無預算項目',16,colors.text);content.addSpacer(5);line(content,{width:p.inner,height:20},'開啟 MoneyWidget 新增',12,colors.muted);return w}
  for(const [ri,tiles] of p.tiles.entries()){if(ri)content.addSpacer(p.gap);const row=fixed(content,{width:p.inner,height:p.row});

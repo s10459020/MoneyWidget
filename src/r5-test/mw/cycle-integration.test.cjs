@@ -44,20 +44,31 @@ test('schema 3 eight-wallet ledger migration preserves every setting, balance, s
   assert.equal(x.undo.itemId,old.undo.itemId);assert.equal(x.undo.amount,old.undo.amount);assert.equal(x.undo.eventId,undefined);
  }
 });
-test('Widget period remaining estimates mixed recurrence funding and subtracts active spending',()=>{
- let state=E.create({now:at('2026-12-05'),timeZone:'Asia/Taipei'});
- state=E.apply(state,at('2026-12-05'),{type:'addItem',name:'飲食',initial:1100000,shortcuts:[-150000],rule:{unit:'week',every:1,anchor:'2026-12-01',amount:250000,resetBeforeCredit:false},options:opts}).state;
- const i=state.items[0],action=E.view(state).items[0].shortcuts[0];
- state=E.apply(state,at('2026-12-05'),{type:'action',itemId:i.id,revision:i.revision,actionId:action.id}).state;
- const snapshot={state,view:E.view(state),date:'2026-12-05'};
- const summary=W.periodRemaining(snapshot);
- assert.equal(summary.label,'本月剩餘');assert.equal(summary.budget,1107143);assert.equal(summary.spent,150000);assert.equal(summary.remaining,957143);
+test('Widget forecast adds every current balance to future recurring and scheduled credits without subtracting spending twice',()=>{
+ let state=E.create({now:at('2026-11-30'),timeZone:'Asia/Taipei'});
+ state=E.apply(state,at('2026-11-30'),{type:'addItem',name:'靈活錢包',initial:50000,compensation:true}).state;
+ const compensationId=state.items[0].id;
+ state=E.apply(state,at('2026-11-30'),{type:'addItem',name:'飲食',initial:0,shortcuts:[-50000],rule:{unit:'week',every:1,anchor:'2026-12-05',amount:250000,resetBeforeCredit:true,compensationId},options:opts}).state;
+ const foodId=state.items[1].id;
+ state=E.apply(state,at('2026-11-30'),{type:'addItem',name:'生活照護',initial:300000,shortcuts:[-10000],rule:{unit:'month',every:1,anchor:'2026-12-20',amount:400000,resetBeforeCredit:false},options:opts}).state;
+ const careId=state.items[2].id;
+ state=E.apply(state,at('2026-11-30'),{type:'scheduleCredit',itemId:careId,date:'2026-12-25',amount:100000}).state;
+ state=E.apply(state,at('2026-11-30'),{type:'scheduleCredit',itemId:careId,date:'2027-01-01',amount:200000}).state;
+ state=E.settle(state,at('2026-12-05')).state;
+ const food=state.items.find(i=>i.id===foodId),action=E.view(state).items.find(i=>i.id===foodId).shortcuts[0];
+ state=E.apply(state,at('2026-12-05'),{type:'action',itemId:foodId,revision:food.revision,actionId:action.id}).state;
+ const snapshot={state,view:E.view(state),date:'2026-12-05'},summary=W.periodRemaining(snapshot);
+ assert.equal(summary.label,'本月預估可用');assert.equal(summary.current,550000);assert.equal(summary.upcoming,1250000);assert.equal(summary.remaining,1800000);
+ assert.equal(summary.breakdown,'帳上 $5,500 + 待入帳 $12,500');
+ state.statistics={period:'day'};
+ const daily=W.periodRemaining({state,view:E.view(state),date:'2026-12-05'});
+ assert.equal(daily.label,'今日預估可用');assert.equal(daily.upcoming,0);assert.equal(daily.remaining,550000);
  state.statistics={period:'year'};
  const yearly=W.periodRemaining({state,view:E.view(state),date:'2026-12-05'});
- assert.equal(yearly.label,'今年剩餘');assert.equal(yearly.budget,13035714);
+ assert.equal(yearly.label,'今年預估可用');assert.equal(yearly.upcoming,1250000);
  state.statistics={period:'custom',days:14};
  const custom=W.periodRemaining({state,view:E.view(state),date:'2026-12-05'});
- assert.equal(custom.label,'近14日剩餘');assert.equal(custom.budget,500000);
+ assert.equal(custom.label,'未來14日預估可用');assert.equal(custom.upcoming,250000);assert.equal(custom.remaining,800000);
 });
 test('new ledger never silently downgrades and stale outer backup cannot be overwritten',()=>{const e=env(),s=seed(e),before=e.files['state.json'];e.files['backup.json']='FOREIGN';assert.throws(()=>s.readOnlySnapshot());assert.throws(()=>add(s));assert.equal(e.files['state.json'],before);assert.equal(e.files['backup.json'],'FOREIGN')});
 test('same configuration edit preserves known cycle; option switch does not reset spend',()=>{const e=env(),s=seed(e);e.time(d1);let x=s.snapshot();x=W.runAction(s,id,{id:W.choices(x,id)[0].id}).snapshot;const i=x.state.items[0];const r=commit(s,{type:'editItem',itemId:i.id,rule,options:{enabled:false,threshold:12},shortcuts:[-110000],name:i.name,balance:i.R,confirmed:true}).snapshot;assert.equal(r.state.items[0].cycle.S,110000);assert.equal(r.state.items[0].cycle.start,i.cycle.start);assert.equal(r.state.items[0].revision,i.revision);assert.equal(r.view.items[0].period.status,'disabled')});

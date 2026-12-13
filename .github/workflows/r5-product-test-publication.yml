@@ -1,5 +1,5 @@
 name: R5 bounded synthetic Test product publication
-# 1.9.4: make secondary debit a light dot-ring and show estimated cycle funds remaining instead of period spend. rerun after geometry and remaining-budget assertions. verify centered ring placement. rerun full product bundle. validate built Test artifact.
+# 1.9.4: dot-ring secondary debit; forecast period funds as current ledger balances plus future recurring and scheduled credits, without double-subtracting spend.
 on:
   push:
     branches: [develop, 'fix/**', 'feature/**']

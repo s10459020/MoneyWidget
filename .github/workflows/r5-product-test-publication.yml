@@ -1,5 +1,5 @@
 name: R5 bounded synthetic Test product publication
-# 1.9.4: make secondary debit a light dot-ring and show estimated cycle funds remaining instead of period spend.
+# 1.9.4: make secondary debit a light dot-ring and show estimated cycle funds remaining instead of period spend. rerun after geometry and remaining-budget assertions.
 on:
   push:
     branches: [develop, 'fix/**', 'feature/**']

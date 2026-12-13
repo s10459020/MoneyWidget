@@ -1,5 +1,5 @@
 name: R5 bounded synthetic Test product publication
-# 1.9.2: isolated spend ledger candidate; full cycle, finance, native, GUI and quality regression.
+# 1.9.3: restore Widget-to-App home navigation and label the secondary debit control.
 on:
   push:
     branches: [develop, 'fix/**', 'feature/**']
@@ -23,7 +23,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node mw/cycle-engine.test.cjs
           node --test mw/cycle-integration.test.cjs mw/cycle-1.6.2-upgrade.test.cjs
-          python3 stage-release.py --commit "$GITHUB_SHA" --version 1.9.2 --out /tmp/r5-stage
+          python3 stage-release.py --commit "$GITHUB_SHA" --version 1.9.3 --out /tmp/r5-stage
           MW_BUILD_OUT=/tmp/mw-cycle-rebuild python3 build-cycle.py
           cmp /tmp/r5-stage/MoneyWidget.js /tmp/mw-cycle-rebuild/MoneyWidget.js
           mkdir -p built-cycle
@@ -67,4 +67,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage --tag moneywidget-scriptable-test-v1.9.2
+          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage --tag moneywidget-scriptable-test-v1.9.3

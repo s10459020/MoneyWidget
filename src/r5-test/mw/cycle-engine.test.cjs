@@ -68,8 +68,8 @@ test('spending history groups active debits by immutable tag and excludes undone
  assert.deepEqual(day.byTag.map(x=>[x.tag,x.total,x.count]),[['TEST',110000,1]]);
  const month=E.spendingBetween(s,'2026-12-01','2027-01-01'),year=E.spendingBetween(s,'2026-01-01','2027-01-01');
  assert.deepEqual([month.total,month.count],[110000,1]);assert.deepEqual([year.total,year.count],[110000,1]);
- const daily=E.statistics(s,'2026-12-09');assert.deepEqual([daily.label,daily.from,daily.total],['今日消費','2026-12-09',110000]);
- let configured=run(s,d2,{type:'setStatistics',statistics:{period:'custom',days:3}});
+ let configured=run(s,d2,{type:'setStatistics',statistics:{period:'day'}});const daily=E.statistics(configured,'2026-12-09');assert.deepEqual([daily.label,daily.from,daily.total],['今日消費','2026-12-09',110000]);
+ configured=run(configured,d2,{type:'setStatistics',statistics:{period:'custom',days:3}});
  const custom=E.statistics(configured,'2026-12-11');assert.deepEqual([custom.label,custom.from,custom.to,custom.total],['近3日消費','2026-12-09','2026-12-12',110000]);
  configured=run(configured,d2,{type:'setStatistics',statistics:{period:'year'}});
  assert.deepEqual(configured.statistics,{period:'year'});assert.equal(E.statistics(configured,'2026-12-11').total,110000);

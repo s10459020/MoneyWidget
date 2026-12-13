@@ -1,5 +1,5 @@
 name: R5 bounded synthetic Test product publication
-# 1.9.3: restore Widget-to-App home navigation, label small debit and verify schema-3 data continuity.
+# 1.9.3: restore Widget-to-App home navigation, label small debit and verify schema-3 data continuity. resolve stable item action.
 on:
   push:
     branches: [develop, 'fix/**', 'feature/**']

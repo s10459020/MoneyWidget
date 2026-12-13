@@ -31,7 +31,7 @@ test('schema 3 eight-wallet ledger migration preserves every setting, balance, s
  for(let n=0;n<2;n++)old=E.apply(old,start,{type:'addItem',name:'POOL-'+n,initial:0,shortcuts:[-1000],compensation:true}).state;
  old=E.apply(old,start,{type:'scheduleCredit',itemId:old.items[0].id,date:'2026-12-15',amount:5000}).state;
  old=E.apply(old,start,{type:'scheduleCredit',itemId:old.items[1].id,date:'2026-12-16',amount:7000}).state;
- old=E.apply(old,d1,{type:'action',itemId:old.items[0].id,revision:old.items[0].revision,actionId:E.view(old).items[0].shortcuts[0].id}).state;
+ old=E.apply(old,d1,{type:'action',itemId:old.items[0].id,revision:old.items[0].revision,actionId:E.view(old).items.find(v=>v.id===old.items[0].id).shortcuts[0].id}).state;
  old.schemaVersion=3;delete old.spendEvents;delete old.statistics;delete old.undo.eventId;
  assert.equal(E.validate(old),old);
  const before=JSON.stringify(old.items),balance=old.items.reduce((n,i)=>n+BigInt(i.R),0n).toString();

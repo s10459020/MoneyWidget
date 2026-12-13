@@ -39,7 +39,7 @@ function layoutPlan(count,screenWidth=390){
 // Asset overview: all net balances divided by configured recurring credits, including future appointments.
 function overviewFill(snapshot){const base=snapshot.state.items.reduce((n,i)=>n+(i.compensation===true?0n:BigInt(i.rules[0].amount)),0n);const R=BigInt(snapshot.view.total.R);return base===0n||R<=0n?0:R>=base?1:Number(R)/Number(base)}
 function daysBetween(from,to){return Math.round((Date.parse(to+'T00:00:00Z')-Date.parse(from+'T00:00:00Z'))/86400000)}
-function addDays(day,n){const t=Date.parse(day+'T00:00:00Z')+n*86400000;need(Number.isFinite(t),'PERIOD_WINDOW');return new Date(t).toISOString().slice(0,10)}
+function addDays(day,n){const t=Date.parse(day+'T00:00:00Z')+n*86400000,d=new Date(t);need(Number.isFinite(t)&&d.getUTCFullYear()<=9999,'PERIOD_WINDOW');return d.toISOString().slice(0,10)}
 function firstOccurrenceOnOrAfter(r,from){
  let k=r.nextOccurrence,d=E.occurrence(r,k);if(d===null||d>=from)return d===null?null:k;
  const delta=daysBetween(d,from);let jump=0;
@@ -57,7 +57,7 @@ function periodRemaining(snapshot,stats=E.statistics(snapshot.state,snapshot.dat
   const r=i.rules?.[0];
   if(r&&r.amount>0){
    let k=firstOccurrenceOnOrAfter(r,from);
-   while(k!==null){const date=E.occurrence(r,k);if(date===null||date>=to)break;upcoming+=BigInt(r.amount);occurrences++;need(occurrences<=E.MAX_EVENTS,'PROJECTION_LIMIT');k++}
+   while(k!==null){const date=E.occurrence(r,k);if(date===null||date>=to)break;upcoming+=BigInt(r.amount);occurrences++;need(occurrences<=50000,'PROJECTION_LIMIT');k++}
   }
   for(const q of i.scheduled??[])if(q.date>=from&&q.date<to)upcoming+=BigInt(q.amount);
  }

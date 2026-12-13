@@ -1,5 +1,5 @@
 name: R5 bounded synthetic Test product publication
-# 1.9.1: fixed-aspect native symbols, one candidate verification, exact tested artifact.
+# 1.9.2: isolated spend ledger candidate; full cycle, finance, native, GUI and quality regression.
 on:
   push:
     branches: [develop, 'fix/**', 'feature/**']
@@ -23,10 +23,17 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node mw/cycle-engine.test.cjs
           node --test mw/cycle-integration.test.cjs mw/cycle-1.6.2-upgrade.test.cjs
-          python3 stage-release.py --commit "$GITHUB_SHA" --version 1.9.1 --out /tmp/r5-stage
+          python3 stage-release.py --commit "$GITHUB_SHA" --version 1.9.2 --out /tmp/r5-stage
+          MW_BUILD_OUT=/tmp/mw-cycle-rebuild python3 build-cycle.py
+          cmp /tmp/r5-stage/MoneyWidget.js /tmp/mw-cycle-rebuild/MoneyWidget.js
           mkdir -p built-cycle
           cp /tmp/r5-stage/MoneyWidget.js built-cycle/MoneyWidget.js
           node --test mw/cycle-bundle.test.cjs
+          python3 build.py
+          node mw/finance.test.js
+          node mw/native-replacement.test.cjs
+          node mw/admission.test.cjs
+          node --test mw/gui-startup.test.cjs mw/widget-action.test.cjs mw/quality.test.cjs mw/refresh-performance.test.cjs mw/minimal-ui.test.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: moneywidget-test-verified

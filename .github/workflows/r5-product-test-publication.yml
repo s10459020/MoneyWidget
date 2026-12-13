@@ -1,5 +1,5 @@
 name: R5 bounded synthetic Test product publication
-# 1.9.3: restore Widget-to-App home navigation and label the secondary debit control.
+# 1.9.3: restore Widget-to-App home navigation and label the secondary debit control; rerun after test assertions.
 on:
   push:
     branches: [develop, 'fix/**', 'feature/**']

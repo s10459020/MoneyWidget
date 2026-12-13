@@ -24,6 +24,26 @@ test('schema 3 stored source upgrades without fabricating old spending and keeps
  const s=e.open(),x=s.readOnlySnapshot();assert.equal(x.state.schemaVersion,4);assert.deepEqual(x.state.spendEvents,[]);assert.equal(x.state.items[0].cycle.S,110000);assert.equal(x.state.undo.eventId,undefined);assert.equal(e.files['state.json'],raw);
  const u=x.state.undo;commit(s,{type:'undo',itemId:u.itemId,revision:x.state.items[0].revision,undoId:u.id});const y=e.open().readOnlySnapshot();assert.equal(y.state.items[0].cycle.S,0);assert.deepEqual(y.state.spendEvents,[]);assert.equal(e.files['backup.json'],raw);
 });
+test('schema 3 eight-wallet ledger migration preserves every setting, balance, schedule and undo without inventing history',()=>{
+ let old=E.create({now:start,timeZone:'Asia/Taipei'});
+ const futureRule={...rule,anchor:'2026-12-20'};
+ for(let n=0;n<6;n++)old=E.apply(old,start,{type:'addItem',name:'LEGACY-'+n,initial:(n+1)*10000,shortcuts:[-1000],rule:futureRule,options:opts}).state;
+ for(let n=0;n<2;n++)old=E.apply(old,start,{type:'addItem',name:'POOL-'+n,initial:0,shortcuts:[-1000],compensation:true}).state;
+ old=E.apply(old,start,{type:'scheduleCredit',itemId:old.items[0].id,date:'2026-12-15',amount:5000}).state;
+ old=E.apply(old,start,{type:'scheduleCredit',itemId:old.items[1].id,date:'2026-12-16',amount:7000}).state;
+ old=E.apply(old,d1,{type:'action',itemId:old.items[0].id,revision:old.items[0].revision,actionId:E.view(old).items[0].shortcuts[0].id}).state;
+ old.schemaVersion=3;delete old.spendEvents;delete old.statistics;delete old.undo.eventId;
+ assert.equal(E.validate(old),old);
+ const before=JSON.stringify(old.items),balance=old.items.reduce((n,i)=>n+BigInt(i.R),0n).toString();
+ const normalized=E.normalize(old),settled=E.settle(old,d1).state;
+ for(const x of [normalized,settled]){
+  assert.equal(x.schemaVersion,4);assert.equal(x.items.length,8);assert.equal(JSON.stringify(x.items),before);
+  assert.equal(x.items.reduce((n,i)=>n+BigInt(i.R),0n).toString(),balance);
+  assert.equal(x.items[0].scheduled.length,1);assert.equal(x.items[1].scheduled.length,1);
+  assert.deepEqual(x.spendEvents,[]);assert.deepEqual(x.statistics,{period:'month'});
+  assert.equal(x.undo.itemId,old.undo.itemId);assert.equal(x.undo.amount,old.undo.amount);assert.equal(x.undo.eventId,undefined);
+ }
+});
 test('new ledger never silently downgrades and stale outer backup cannot be overwritten',()=>{const e=env(),s=seed(e),before=e.files['state.json'];e.files['backup.json']='FOREIGN';assert.throws(()=>s.readOnlySnapshot());assert.throws(()=>add(s));assert.equal(e.files['state.json'],before);assert.equal(e.files['backup.json'],'FOREIGN')});
 test('same configuration edit preserves known cycle; option switch does not reset spend',()=>{const e=env(),s=seed(e);e.time(d1);let x=s.snapshot();x=W.runAction(s,id,{id:W.choices(x,id)[0].id}).snapshot;const i=x.state.items[0];const r=commit(s,{type:'editItem',itemId:i.id,rule,options:{enabled:false,threshold:12},shortcuts:[-110000],name:i.name,balance:i.R,confirmed:true}).snapshot;assert.equal(r.state.items[0].cycle.S,110000);assert.equal(r.state.items[0].cycle.start,i.cycle.start);assert.equal(r.state.items[0].revision,i.revision);assert.equal(r.view.items[0].period.status,'disabled')});
 class Stack{constructor(){this.children=[]}addStack(){const c=new Stack();this.children.push(c);return c}addText(t){const c={text:t};this.children.push(c);return c}addSpacer(){}addImage(image){const n={image,applyFittingContentMode(){this.mode='fit'},centerAlignImage(){this.align='center'}};this.children.push(n);return n}centerAlignContent(){}layoutVertically(){}setPadding(){}setAction(label,options){this.action={label,...options}}}

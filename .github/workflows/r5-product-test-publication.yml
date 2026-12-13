@@ -1,5 +1,5 @@
 name: R5 bounded synthetic Test product publication
-# 1.9.3: restore Widget-to-App home navigation and label the secondary debit control; verify revised operation width.
+# 1.9.3: restore Widget-to-App home navigation, label small debit and verify schema-3 data continuity.
 on:
   push:
     branches: [develop, 'fix/**', 'feature/**']

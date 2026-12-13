@@ -67,6 +67,6 @@ test('Widget cycle remaining opens the App home page; consumption history stays 
  time(due);r=await run(widget);const refresh=walk(r.widget).find(n=>n.action?.label==='重新整理總覽');assert(refresh);r=await run(widget,{widgetAction:{id:refresh.action.id}});const primary=walk(r.widget).find(n=>n.action?.label.endsWith('主要扣款'));assert(primary);
  r=await run(widget,{widgetAction:{id:primary.action.id}});r=await run(widget);
  const target=walk(r.widget).find(n=>n.url);assert(target);assert.equal(target.url,'scriptable:///run/MoneyWidget');
- const live=open().readOnlySnapshot(),remaining=W.periodRemaining(live);assert(walk(r.widget).some(n=>n.text==='$'+W.money(remaining.remaining)));assert(walk(r.widget).some(n=>n.text==='本月剩餘'));assert.equal(walk(r.widget).filter(n=>n.action).length,4);
+ assert(walk(r.widget).some(n=>n.text==='$29,900'));assert(walk(r.widget).some(n=>n.text==='本月剩餘'));assert.equal(walk(r.widget).filter(n=>n.action).length,4);
  const appView=await run(app);assert(appView.html[0].includes('"page":"home"'));assert(appView.html[0].includes('消費紀錄'));assert(appView.html[0].includes('"total":110000'));
 }));

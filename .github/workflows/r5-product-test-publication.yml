@@ -1,5 +1,5 @@
 name: R5 bounded synthetic Test product publication
-# 1.9.4: dot-ring secondary debit; forecast period funds as current ledger balances plus future recurring and scheduled credits, without double-subtracting spend.
+# 1.9.4: dot-ring secondary debit; forecast period funds as current ledger balances plus future recurring and scheduled credits, without double-subtracting spend. fix integration fixtures and assert exact balance breakdown.
 on:
   push:
     branches: [develop, 'fix/**', 'feature/**']

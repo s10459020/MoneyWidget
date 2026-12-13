@@ -1,5 +1,5 @@
 name: R5 bounded synthetic Test product publication
-# 1.9.3: restore Widget-to-App home navigation, label small debit and verify schema-3 data continuity. resolve stable item action.
+# 1.9.4: make secondary debit a light dot-ring and show estimated cycle funds remaining instead of period spend.
 on:
   push:
     branches: [develop, 'fix/**', 'feature/**']

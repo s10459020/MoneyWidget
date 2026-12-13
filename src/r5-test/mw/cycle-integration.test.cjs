@@ -19,7 +19,7 @@ test('debit ledger and reversal persist with balance and recover exactly once',(
 }});
 test('schema 3 stored source upgrades without fabricating old spending and keeps its undo',()=>{
  const e=env();let old=E.apply(E.create({now:start,timeZone:'Asia/Taipei'}),start,{type:'addItem',name:'OLD',initial:300000,shortcuts:[-110000],rule,options:opts}).state;
- old=E.apply(old,d1,{type:'action',itemId:old.items[0].id,revision:old.items[0].revision,actionId:E.view(old).items[0].shortcuts[0].id}).state;old.schemaVersion=3;delete old.spendEvents;delete old.undo.eventId;
+ old=E.apply(old,d1,{type:'action',itemId:old.items[0].id,revision:old.items[0].revision,actionId:E.view(old).items[0].shortcuts[0].id}).state;old.schemaVersion=3;delete old.spendEvents;delete old.statistics;delete old.undo.eventId;
  const body={schema:'mw-independent/v2',appId:'moneywidget',channel:'test',generation:1,previous:null,state:old,receipt:null};const raw=S.canonical({body,sha256:S.digest(body)});e.files['state.json']=raw;e.time(d1);
  const s=e.open(),x=s.readOnlySnapshot();assert.equal(x.state.schemaVersion,4);assert.deepEqual(x.state.spendEvents,[]);assert.equal(x.state.items[0].cycle.S,110000);assert.equal(x.state.undo.eventId,undefined);assert.equal(e.files['state.json'],raw);
  const u=x.state.undo;commit(s,{type:'undo',itemId:u.itemId,revision:x.state.items[0].revision,undoId:u.id});const y=e.open().readOnlySnapshot();assert.equal(y.state.items[0].cycle.S,0);assert.deepEqual(y.state.spendEvents,[]);assert.equal(e.files['backup.json'],raw);
@@ -119,8 +119,8 @@ test('one geometry authority aligns every marker, text line and action slot acro
   const items=Array.from({length:count},(_,i)=>({...base,id:'case-'+i,name:i%2?'很長的項目名稱用於驗證固定文字區域':'A',R:i%2?-123456789012:100,fill:i%2?0:.5,shortcuts:base.shortcuts.slice(0,i%3),period:{status:['normal','ahead','ahead-N','over-supplement'][i%4]},budget:{status:'normal'}}));
   const snap={...x,view:{...x.view,items}},p=W.layoutPlan(count,width),tree=W.makeWidget(snap,{...native,ListWidget:Probe,Size,Device:{screenSize:()=>({width,height:844})}});
   const frame=tree.children[0],col=frame.children[0],head=col.children[0];assert.deepEqual(frame.ops,['flex',col,'flex']);assert.equal(col.size.width,p.inner);assert.equal(head.size.width,p.inner);
-  assert.equal(col.children.length,p.rows+1);const headInfo=head.children[1];dim(headInfo,p.header.info);dim(headInfo.children[0],p.header.total);dim(headInfo.children[1],p.header.status);
-  assert.deepEqual(placed(head,headInfo),{x:p.header.info.x,y:p.header.info.y});assert.deepEqual(placed(headInfo,headInfo.children[0]),{x:0,y:p.header.total.y});assert.deepEqual(placed(headInfo,headInfo.children[1]),{x:0,y:p.header.status.y});
+  assert.equal(col.children.length,p.rows+1);const headInfo=head.children[1];dim(headInfo,p.header.info);dim(headInfo.children[0],p.header.period);dim(headInfo.children[1],p.header.total);dim(headInfo.children[2],p.header.status);
+  assert.deepEqual(placed(head,headInfo),{x:p.header.info.x,y:p.header.info.y});assert.deepEqual(placed(headInfo,headInfo.children[0]),{x:0,y:p.header.period.y});assert.deepEqual(placed(headInfo,headInfo.children[1]),{x:0,y:p.header.total.y});assert.deepEqual(placed(headInfo,headInfo.children[2]),{x:0,y:p.header.status.y});
   const seen=[];
   for(const [ri,rr] of p.tiles.entries()){
    const row=col.children[ri+1];assert.equal(row.size.width,p.inner);assert.equal(row.children.length,rr.length);

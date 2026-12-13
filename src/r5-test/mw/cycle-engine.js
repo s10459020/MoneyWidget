@@ -1,6 +1,6 @@
 'use strict';
 // MoneyWidget R2 M01, deterministic business engine. No IO, UI or platform commits.
-const VERSION='3.0.0', LIMIT=12, MAX_EVENTS=10000, DAY=86400000;
+const VERSION='4.0.0', LIMIT=12, MAX_EVENTS=10000, MAX_SPEND_EVENTS=4000, DAY=86400000;
 const fail=(m)=>{throw new Error(m)}, need=(v,m)=>{if(!v)fail(m)};
 const safe=n=>Number.isSafeInteger(n), positive=n=>safe(n)&&n>0;
 const add=(a,b)=>{need(safe(a)&&safe(b),'INTEGER');const c=a+b;need(safe(c),'OVERFLOW');return c};
@@ -13,7 +13,7 @@ function parts(s){need(typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s),'DATE'
 // Formatter options and time zone are invariant within a script invocation. Never cache date values.
 const formats=new Map();function tzFormatter(tz){need(typeof tz==='string'&&tz.length>0,'TIMEZONE');if(!formats.has(tz)){const f=new Intl.DateTimeFormat('en-CA',{timeZone:tz,calendar:'iso8601',numberingSystem:'latn',year:'numeric',month:'2-digit',day:'2-digit'});formats.set(tz,f);if(formats.size>4)formats.delete(formats.keys().next().value)}return formats.get(tz)}
 function localDate(ms,tz){need(safe(ms)&&Math.abs(ms)<=8640000000000000,'TIME');const p=Object.fromEntries(tzFormatter(tz).formatToParts(new Date(ms)).map(x=>[x.type,x.value]));return dateText(Number(p.year),Number(p.month),Number(p.day));}
-function create({timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone,now}={}){tzFormatter(timeZone);localDate(now,timeZone);return {schemaVersion:3,timeZone,nextId:1,lastTime:now,items:[],undo:null};}
+function create({timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone,now}={}){tzFormatter(timeZone);localDate(now,timeZone);return {schemaVersion:4,timeZone,nextId:1,lastTime:now,items:[],undo:null,spendEvents:[]};}
 function nextId(s,prefix){const n=s.nextId;need(positive(n),'ID_COUNTER');s.nextId=add(n,1);return prefix+n;}
 function item(s,id){const v=s.items.find(x=>x.id===id);need(v,'ITEM_UNKNOWN');return v;}
 function name(x){need(typeof x==='string'&&x.trim().length>0,'NAME');return x.trim();}
@@ -44,7 +44,8 @@ function isComp(i){return i.compensation===true}
 function referenced(s,id){return s.items.some(i=>i.rules?.[0]?.compensationId===id||i.pendingCycle?.rule.compensationId===id)}
 function checkTarget(s,r){if(r?.compensationId!==undefined)need(s.items.some(i=>i.id===r.compensationId&&isComp(i)),'COMPENSATION_TARGET')}
 function validate(s){
- need(keys(s,['schemaVersion','timeZone','nextId','lastTime','items','undo'])&&s.schemaVersion===3&&positive(s.nextId)&&safe(s.lastTime)&&Array.isArray(s.items)&&s.items.length<=LIMIT,'STATE');
+ const schema3=s?.schemaVersion===3,schema4=s?.schemaVersion===4;
+ need(s&&(schema3||schema4)&&keys(s,schema3?['schemaVersion','timeZone','nextId','lastTime','items','undo']:['schemaVersion','timeZone','nextId','lastTime','items','undo','spendEvents'])&&positive(s.nextId)&&safe(s.lastTime)&&Array.isArray(s.items)&&s.items.length<=LIMIT,'STATE');
  const today=localDate(s.lastTime,s.timeZone),seen=new Set();
  function id(x,p){need(typeof x==='string'&&new RegExp('^'+p+'[1-9]\\d*$').test(x)&&positive(Number(x.slice(1)))&&Number(x.slice(1))<s.nextId&&!seen.has(x),'ID');seen.add(x)}
  for(const i of s.items){
@@ -60,7 +61,8 @@ function validate(s){
  if(c.start===null)need(c.end===null&&c.P===0&&c.S===0,'UNKNOWN_PERIOD');else{parts(c.start);parts(c.end);need(c.start<=today&&safe(c.P)&&c.P>=0&&c.start<c.end&&(c.suspended===true||today<c.end&&c.end===occurrence(r,r.nextOccurrence)),'PERIOD_LINEAGE')}}
  for(const q of i.scheduled){need(keys(q,['id','date','amount']),'ONE_OFF');id(q.id,'q');parts(q.date);need(q.date>today&&positive(q.amount),'ONE_OFF')}
  }
- if(s.undo!==null){const u=s.undo;need(keys(u,['amount','id','itemId',...(u.tracked!==undefined?['tracked']:[])])&&(u.tracked===undefined||u.tracked===false)&&positive(u.amount)&&s.items.some(i=>i.id===u.itemId),'UNDO_STATE');id(u.id,'u');const c=item(s,u.itemId).cycle;need(u.tracked===false?c?.suspended===true:!c||c.start===null||c.S>=u.amount,'UNDO_SPENT')}
+ if(schema4){need(Array.isArray(s.spendEvents)&&s.spendEvents.length<=MAX_SPEND_EVENTS,'SPEND_EVENTS');let previousAt=-Infinity;for(const e of s.spendEvents){need(keys(e,['id','itemId','at','amount',...(e.reversedAt!==undefined?['reversedAt']:[])])&&safe(e.at)&&e.at>=previousAt&&e.at<=s.lastTime&&positive(e.amount),'SPEND_EVENT');id(e.id,'e');need(typeof e.itemId==='string'&&/^i[1-9]\d*$/.test(e.itemId)&&positive(Number(e.itemId.slice(1)))&&Number(e.itemId.slice(1))<s.nextId,'SPEND_ITEM');localDate(e.at,s.timeZone);if(e.reversedAt!==undefined){need(safe(e.reversedAt)&&e.reversedAt>=e.at&&e.reversedAt<=s.lastTime,'SPEND_REVERSAL');localDate(e.reversedAt,s.timeZone)}previousAt=e.at}}
+ if(s.undo!==null){const u=s.undo;need(keys(u,['amount','id','itemId',...(u.tracked!==undefined?['tracked']:[]),...(u.eventId!==undefined?['eventId']:[])])&&(u.tracked===undefined||u.tracked===false)&&positive(u.amount)&&s.items.some(i=>i.id===u.itemId),'UNDO_STATE');id(u.id,'u');const c=item(s,u.itemId).cycle;need(u.tracked===false?c?.suspended===true:!c||c.start===null||c.S>=u.amount,'UNDO_SPENT');if(u.eventId!==undefined){const event=s.spendEvents?.find(x=>x.id===u.eventId);need(event&&event.itemId===u.itemId&&event.amount===u.amount&&event.reversedAt===undefined,'UNDO_EVENT')}}
  totals(s);return s;
 }
 function onceCredit(s,i,n){amount(n,'positive');i.R=add(i.R,n);if(!isComp(i))i.B=add(i.B,n);if(s.undo?.itemId===i.id)s.undo=null}
@@ -98,10 +100,10 @@ function settleIn(s,now){
  for(const i of s.items){const r=i.rules?.[0];if(r?.startsOn&&r.startsOn<=today)delete r.startsOn}
  s.lastTime=now;return events;
 }
-function normalize(state){validate(state);return compact(copy(state))}
-function settle(state,now){validate(state);const s=compact(copy(state)),events=settleIn(s,now);validate(s);return {state:s,events}}
+function normalize(state){validate(state);const s=copy(state);if(s.schemaVersion===3){s.schemaVersion=4;s.spendEvents=[]}return validate(compact(s))}
+function settle(state,now){const s=compact(normalize(state)),events=settleIn(s,now);validate(s);return {state:s,events}}
 function apply(state,now,op){
- validate(state);need(op&&typeof op.type==='string','OP');const s=compact(copy(state)),events=settleIn(s,now),today=localDate(now,s.timeZone);let i,resultId=null;
+ const s=compact(normalize(state));need(op&&typeof op.type==='string','OP');const events=settleIn(s,now),today=localDate(now,s.timeZone);let i,resultId=null;
  switch(op.type){
  case 'addItem':{need(s.items.length<LIMIT,'ITEM_LIMIT');const R=amount(op.initial??0);i={id:nextId(s,'i'),name:name(op.name),R,revision:1,shortcuts:shortcuts(s,op.shortcuts),scheduled:[]};if(op.compensation===true){need(op.rule===undefined&&op.options===undefined,'COMPENSATION_CYCLE');i.compensation=true;i.growthLimit=growthLimit(R)}else{i.B=Math.max(0,R);i.cycle=emptyCycle(op.options);i.rules=[viable(newRule(s,i,op.rule,now))];if(op.effectiveDate!==undefined)initialSchedule(s,i,op.rule,op.effectiveDate,now,today)}s.items.push(i);resultId=i.id;break}
  case 'editItem':i=item(s,op.itemId);if(op.name!==undefined)i.name=name(op.name);if(op.balance!==undefined){const b=amount(op.balance);if(b!==i.R){i.R=b;if(s.undo?.itemId===i.id)s.undo=null}}if(op.shortcuts!==undefined){const a=normalizeSlots(op.shortcuts);const old=i.shortcuts[0]?.slot===1?shortcutSlots(i.shortcuts):[];if(JSON.stringify(a)!==JSON.stringify(old)){i.shortcuts=shortcuts(s,a);i.revision=add(i.revision,1)}}if(op.compensation!==undefined&&op.compensation!==isComp(i)){need(typeof op.compensation==='boolean'&&(!op.compensation||op.effectiveDate===undefined&&!i.rules?.[0]?.startsOn)&&!i.pendingCycle&&!referenced(s,i.id),'COMPENSATION_IN_USE');if(op.compensation){need(op.rule===undefined,'COMPENSATION_CYCLE');i.compensation=true;i.growthLimit=growthLimit(i.R);delete i.rules;delete i.cycle;delete i.B}else{delete i.compensation;delete i.growthLimit;i.B=Math.max(0,i.R);i.rules=[viable(newRule(s,i,op.rule,now))];i.cycle=emptyCycle(op.options);if(op.effectiveDate!==undefined)initialSchedule(s,i,op.rule,op.effectiveDate,now,today)}i.revision=add(i.revision,1);if(s.undo?.itemId===i.id)s.undo=null}if(op.cancelAppointment===true){need(op.confirmed===true&&!isComp(i)&&op.effectiveDate===undefined&&(i.pendingCycle||i.rules[0].startsOn),'PENDING_CYCLE');activate(s,i,op.rule??spec(i.rules[0]),now,today)}if(op.rule!==undefined){need(!isComp(i),'COMPENSATION_CYCLE');const r=spec(op.rule),old=spec(i.rules[0]);if(JSON.stringify(r)!==JSON.stringify(old)||op.effectiveDate!==undefined){need(op.confirmed===true,'CYCLE_CONFIRM');setCycle(s,i,r,op.effectiveDate??i.rules[0].startsOn??today,now,today)}}if(op.options&&!isComp(i))i.cycle={...i.cycle,...options(op.options)};break;
@@ -111,8 +113,8 @@ function apply(state,now,op){
  case 'credit':i=item(s,op.itemId);onceCredit(s,i,op.amount);break;
  case 'scheduleCredit':i=item(s,op.itemId);parts(op.date);need(op.date>today,'FUTURE_DATE_REQUIRED');resultId=nextId(s,'q');i.scheduled.push({id:resultId,date:op.date,amount:amount(op.amount,'positive')});break;
  case 'cancelCredit':i=item(s,op.itemId);need(op.confirmed===true&&i.scheduled.some(q=>q.id===op.creditId),'CREDIT_UNKNOWN');i.scheduled=i.scheduled.filter(q=>q.id!==op.creditId);break;
- case 'action':i=item(s,op.itemId);need(i.revision===op.revision&&i.shortcuts.some(a=>a.slot===1),'STALE_ACTION');{const a=derivedActions(i).find(x=>x.id===op.actionId);need(a,'ACTION_UNKNOWN');i.R=add(i.R,a.amount);if(i.cycle&&i.cycle.start!==null&&!i.cycle.suspended)i.cycle.S=add(i.cycle.S,-a.amount);s.undo={id:nextId(s,'u'),itemId:i.id,amount:-a.amount,...(i.cycle?.suspended?{tracked:false}:{})}}break;
- case 'undo':i=item(s,op.itemId);need(i.revision===op.revision&&s.undo?.itemId===i.id&&s.undo.id===op.undoId,'UNDO_UNAVAILABLE');i.R=add(i.R,s.undo.amount);if(i.cycle&&i.cycle.start!==null&&s.undo.tracked!==false)i.cycle.S=add(i.cycle.S,-s.undo.amount);s.undo=null;break;
+ case 'action':i=item(s,op.itemId);need(i.revision===op.revision&&i.shortcuts.some(a=>a.slot===1),'STALE_ACTION');{const a=derivedActions(i).find(x=>x.id===op.actionId);need(a,'ACTION_UNKNOWN');const spendAmount=-a.amount;need(s.spendEvents.length<MAX_SPEND_EVENTS,'SPEND_EVENT_LIMIT');const eventId=nextId(s,'e');s.spendEvents.push({id:eventId,itemId:i.id,at:now,amount:spendAmount});i.R=add(i.R,a.amount);if(i.cycle&&i.cycle.start!==null&&!i.cycle.suspended)i.cycle.S=add(i.cycle.S,spendAmount);s.undo={id:nextId(s,'u'),itemId:i.id,amount:spendAmount,eventId,...(i.cycle?.suspended?{tracked:false}:{})}}break;
+ case 'undo':i=item(s,op.itemId);need(i.revision===op.revision&&s.undo?.itemId===i.id&&s.undo.id===op.undoId,'UNDO_UNAVAILABLE');if(s.undo.eventId!==undefined){const event=s.spendEvents.find(x=>x.id===s.undo.eventId);need(event&&event.reversedAt===undefined,'UNDO_EVENT');event.reversedAt=now}i.R=add(i.R,s.undo.amount);if(i.cycle&&i.cycle.start!==null&&s.undo.tracked!==false)i.cycle.S=add(i.cycle.S,-s.undo.amount);s.undo=null;break;
  case 'deleteItem':i=item(s,op.itemId);need(op.confirmed===true,'DELETE_CONFIRM');need(!referenced(s,i.id),'COMPENSATION_IN_USE');s.items=s.items.filter(x=>x.id!==i.id);if(s.undo?.itemId===i.id)s.undo=null;break;
  default:fail('OP_UNKNOWN')
  }
@@ -120,7 +122,7 @@ function apply(state,now,op){
 }
 // Fixed defaults, no special upgrade form. Settle known old due events first.
 function migrate(old,now){
- V2.validate(old);const s=V2.settle(old,now).state;need(now>=old.lastTime,'CLOCK_ROLLBACK');s.schemaVersion=3;
+ V2.validate(old);const s=V2.settle(old,now).state;need(now>=old.lastTime,'CLOCK_ROLLBACK');s.schemaVersion=4;s.spendEvents=[];
  for(const i of s.items){const r=i.rules[0]??newRule(s,i,{unit:'month',every:1,anchor:localDate(now,s.timeZone).slice(0,7)+'-01',amount:0,resetBeforeCredit:false},now);i.rules=[viable(r)];i.cycle=emptyCycle({enabled:r.amount>0,threshold:10});i.scheduled=[]}
  return validate(compact(s));
 }
@@ -170,4 +172,16 @@ function budgetProgress(i,today){
  return out;
 }
 function view(s,now=s.lastTime){validate(s);if(s.items.some(i=>i.pendingCycle||i.rules?.[0]?.unit==='month'&&i.rules[0].startsOn))s=compact(copy(s));need(now>=s.lastTime,'CLOCK_ROLLBACK');const today=localDate(now,s.timeZone);return {items:s.items.slice().sort((a,b)=>rank[kind(a)]-rank[kind(b)]||sortAmount(b)-sortAmount(a)||Number(a.id.slice(1))-Number(b.id.slice(1))).map(i=>({id:i.id,name:i.name,revision:i.revision,shortcuts:derivedActions(i),...ratio(i.R,isComp(i)?0:configuredRule(i).amount),budget:budgetProgress(i,today),type:kind(i),...(isComp(i)?{fill:Math.max(0,Math.min(1,i.R/(i.growthLimit??growthLimit(i.R))))}:{}),period:progress(i,today),negative:i.R<0})),total:totals(s),undo:copy(s.undo)}}
-module.exports=Object.freeze({VERSION,MAX_EVENTS,create,parseMoney,localDate,occurrence,settle,apply,view,validate,migrate,normalize,growthLimit});
+function spendingBetween(s,from,to){
+ validate(s);parts(from);parts(to);need(from<to,'SPEND_RANGE');
+ let gross=0,reversed=0,debitCount=0,reversalCount=0;const by=new Map();
+ const row=id=>{if(!by.has(id))by.set(id,{itemId:id,gross:0,reversed:0,debitCount:0,reversalCount:0});return by.get(id)};
+ for(const e of s.spendEvents??[]){
+  const day=localDate(e.at,s.timeZone);
+  if(day>=from&&day<to){gross=add(gross,e.amount);debitCount++;const r=row(e.itemId);r.gross=add(r.gross,e.amount);r.debitCount++}
+  if(e.reversedAt!==undefined){const undoDay=localDate(e.reversedAt,s.timeZone);if(undoDay>=from&&undoDay<to){reversed=add(reversed,e.amount);reversalCount++;const r=row(e.itemId);r.reversed=add(r.reversed,e.amount);r.reversalCount++}}
+ }
+ const byItem=[...by.values()].sort((a,b)=>Number(a.itemId.slice(1))-Number(b.itemId.slice(1))).map(r=>({...r,net:add(r.gross,-r.reversed)}));
+ return {from,to,gross,reversed,net:add(gross,-reversed),debitCount,reversalCount,byItem};
+}
+module.exports=Object.freeze({VERSION,MAX_EVENTS,MAX_SPEND_EVENTS,create,parseMoney,localDate,occurrence,settle,apply,view,spendingBetween,validate,migrate,normalize,growthLimit});
